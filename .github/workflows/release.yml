@@ -57,7 +57,9 @@ jobs:
       - name: Smoke test
         run: |
           # the program must find lib/ beside itself and start a game
-          (cd /tmp && script -qec "TERM=xterm LANG=C.UTF-8 HOME=/tmp/h timeout 5 $PWD/stage/angband" /dev/null </dev/null || true) >smoke.log
+          # (the path is taken before the cd, or $PWD would be /tmp)
+          top="$PWD"
+          (cd /tmp && script -qec "TERM=xterm LANG=C.UTF-8 HOME=/tmp/h timeout 5 $top/stage/angband" /dev/null </dev/null || true) >smoke.log
           grep -aq "Initialization" smoke.log || { tail -c 2000 smoke.log; exit 1; }
           ls /tmp/h/.local/share/angband
 
