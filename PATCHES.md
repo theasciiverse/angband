@@ -3,7 +3,9 @@
 This is the Asciiverse packaging of Angband 4.2.6 by the Angband Dev Team
 (maintainer Nick McConnell), from [angband/angband](https://github.com/angband/angband)
 (the `upstream` remote). Branch `asciiverse` starts at upstream's tag
-`4.2.6` (commit `f3082213b`, 2025-12-15) and carries the commits below.
+`4.2.6` (commit `f3082213b`, 2025-12-15), is built from upstream's
+`master` at commit `57ec343de` (2026-12-01, still version 4.2.6), merged
+on 2026-12-06, and carries the commits below.
 
 Licence: Angband is under either the GNU GPL version 2 or the "Angband
 licence" (non-commercial), at the user's choice (`docs/copying.rst`). The
@@ -39,9 +41,10 @@ none), copied from Debian's `/usr/share/common-licenses/GPL-2`.
 
 - `asciiverse/build.sh`: autotools build of the curses (GCU) frontend
   only (`--enable-curses --disable-x11 --disable-sdl --disable-sdl2`, no
-  sound), `--with-private-dirs` (no setgid, no shared score file) and
+  sound), `--with-private-dirs` (no setgid, no shared score file),
   `--sysconfdir=/usr/share` so the whole read-only lib is
-  `/usr/share/angband`. Fully static in Alpine (musl, static ncursesw);
+  `/usr/share/angband`, and `--disable-ncursestest` (configure's runtime
+  check calls `initscr()`, which fails in a build container). Fully static in Alpine (musl, static ncursesw);
   on macOS it links the system ncurses through upstream's own
   `NCURSES_CONFIG` workaround from its `mac.yaml`. Git is hidden from
   the build so the version shown is `4.2.6`, not a `git describe` of our

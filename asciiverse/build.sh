@@ -27,9 +27,11 @@ cc="cc${CC_ARCH:+ -arch $CC_ARCH}"
 ./autogen.sh >/dev/null
 # --with-private-dirs: no setgid, nothing shared between users;
 # --sysconfdir=/usr/share puts gamedata and customize in /usr/share/angband
-# beside help and screens, so the whole read-only lib is one folder
+# beside help and screens, so the whole read-only lib is one folder;
+# --disable-ncursestest: configure's runtime check calls initscr(), which
+# fails in a container with no terminal
 ./configure --prefix=/usr --bindir=/usr/bin --sysconfdir=/usr/share \
-  --with-private-dirs --enable-release \
+  --with-private-dirs --enable-release --disable-ncursestest \
   --enable-curses --disable-x11 --disable-sdl --disable-sdl2 \
   --disable-sdl-mixer --disable-sdl2-mixer \
   CC="$cc" LDFLAGS="$ldflags" ${ncurses_config:+NCURSES_CONFIG="$ncurses_config"} >/dev/null

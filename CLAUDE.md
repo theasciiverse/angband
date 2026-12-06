@@ -6,7 +6,8 @@ only. Not our code: keep changes small and list every one in PATCHES.md.
 
 - Remotes: `upstream` is github.com/angband/angband, `origin` is
   github.com/theasciiverse/angband.
-- Branch `asciiverse` = upstream tag `4.2.6` plus our commits. Never push
+- Branch `asciiverse` = upstream `master` (commit `57ec343de`, 2026-12-01,
+  past tag `4.2.6`) plus our commits. Never push
   `master`: upstream's own workflows run on it.
 - Release: tag `v4.2.6-av.<n>` and push it (`.github/workflows/release.yml`).
 - Local static build: `docker run --rm -v "$PWD":/src -w /src alpine:3.22
