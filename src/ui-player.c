@@ -173,9 +173,9 @@ static void release_char_sheet_config(void)
 
 
 static bool check_for_two_categories(const struct ui_entry* entry,
-	void *closure)
+		const void *closure)
 {
-	const char **categories = closure;
+	const char * const *categories = closure;
 
 	return ui_entry_has_category(entry, categories[0]) &&
 		ui_entry_has_category(entry, categories[1]);
@@ -200,7 +200,7 @@ static void configure_char_sheet(void)
 
 	test_categories[0] = "CHAR_SCREEN1";
 	test_categories[1] = "stat_modifiers";
-	ui_iter = initialize_ui_entry_iterator(check_for_two_categories,
+	ui_iter = initialize_ui_entry_iterator_const(check_for_two_categories,
 		test_categories, test_categories[1]);
 	n = count_ui_entry_iterator(ui_iter);
 	/*
@@ -232,7 +232,9 @@ static void configure_char_sheet(void)
 		cached_config->res_regions[i].width = cached_config->res_cols;
 
 		test_categories[1] = region_categories[i];
-		ui_iter = initialize_ui_entry_iterator(check_for_two_categories, test_categories, region_categories[i]);
+		ui_iter = initialize_ui_entry_iterator_const(
+			check_for_two_categories, test_categories,
+			region_categories[i]);
 		n = count_ui_entry_iterator(ui_iter);
 		/*
 		 * Fit in 24 row display; leave at least one row blank before
@@ -867,8 +869,9 @@ void display_player_xtra_info(void)
 	text_out_indent = 1;
 
 	/* History */
-	Term_gotoxy(text_out_indent, 19);
-	text_out_to_screen(COLOUR_WHITE, player->history);
+	if (!Term_gotoxy(text_out_indent, 19)) {
+		text_out_to_screen(COLOUR_WHITE, player->history);
+	}
 
 	/* Reset text_out() vars */
 	text_out_wrap = 0;
@@ -1238,9 +1241,9 @@ void do_cmd_change_name(void)
 		Term_putstr(2, 23, -1, COLOUR_WHITE, p);
 
 		/* Query */
-		ke = inkey_ex();
+		ke = inkey_m();
 
-		if ((ke.type == EVT_KBRD)||(ke.type == EVT_BUTTON)) {
+		if (ke.type == EVT_KBRD) {
 			switch (ke.key.code) {
 				case ESCAPE: more = false; break;
 				case 'c': {

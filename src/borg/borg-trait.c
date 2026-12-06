@@ -1,8 +1,8 @@
 /**
- * \file borg-trait.c 
+ * \file borg-trait.c
  * \brief The calculations to determine what items and abilities it has
  *        This code generally loads the arrays (borg.trait/has/activation)
- * 
+ *
  * Copyright (c) 1997 Ben Harrison, James E. Wilson, Robert A. Koeneke
  * Copyright (c) 2007-9 Andi Sidwell, Chris Carr, Ed Graham, Erik Osheim
  *
@@ -719,11 +719,6 @@ static const int borg_adj_mag_stat[STAT_RANGE] = {
 };
 
 /*
- * All the information the borg knows about itself
- */
-struct borg_struct borg;
-
-/*
  * Goal variables
  */
 bool borg_simulate; /* Simulation flag */
@@ -959,11 +954,16 @@ const char *prefix_pref[] = {
     "wep kill demon",
     "wep kill dragon",
     "wep impact",
-    "wep brand acid", /* WB = Weapon Branded With */
-    "wep brand elec",
-    "wep brand fire",
-    "wep brand cold",
-    "wep brand poison",
+    "wep brand acid2", /* WB = Weapon Branded With */
+    "wep brand elec2",
+    "wep brand fire2",
+    "wep brand cold2",
+    "wep brand poison2",
+    "wep brand acid3",
+    "wep brand elec3",
+    "wep brand fire3",
+    "wep brand cold3",
+    "wep brand poison3",
 
     /* amounts */
     "amt phase",
@@ -1343,7 +1343,7 @@ static void borg_notice_equipment(void)
         borg.trait[BI_IELEC] = true;
 
     /* Resistance flags */
-    if (rb_ptr->el_info[ELEM_FIRE].res_level > 0)
+    if (rb_ptr->el_info[ELEM_ACID].res_level > 0)
         borg.trait[BI_RACID] = true;
     if (rb_ptr->el_info[ELEM_ELEC].res_level > 0)
         borg.trait[BI_RELEC] = true;
@@ -1389,10 +1389,14 @@ static void borg_notice_equipment(void)
         borg.trait[BI_SCON] = true;
 
     /* if hasting */
-    if (player->timed[TMD_FAST] || player->timed[TMD_SPRINT])
+    if (borg.temp.fast || borg.temp.sprint)
         borg.trait[BI_SPEED] += 10;
-    else if (player->timed[TMD_TERROR])
-        borg.trait[BI_SPEED] += 5;
+    if (borg.temp.terror)
+        borg.trait[BI_SPEED] += 10;
+    if (borg.temp.slow)
+        borg.trait[BI_SPEED] -= 10;
+    if (borg.temp.stone_skin)
+        borg.trait[BI_SPEED] -= 5;
 
     /* I am pretty sure the CF_flags will be caught by the
      * code above when the player flags are checked
@@ -1421,10 +1425,10 @@ static void borg_notice_equipment(void)
         /* track first uncursable item */
         if (item->uncursable) {
             borg.trait[BI_WHERE_CURSED] |= BORG_EQUIP;
-            if (!borg.trait[BI_FIRST_CURSED]) 
+            if (!borg.trait[BI_FIRST_CURSED])
                 borg.trait[BI_FIRST_CURSED] = i + 1;
         }
-        
+
         /* skip cursed non-artifacts */
         if (cursed_nonartifact(item))
             continue;
@@ -1436,7 +1440,7 @@ static void borg_notice_equipment(void)
             borg.trait[BI_ALL_NEED_ID] += 1;
             borg.trait[BI_WORN_NEED_ID] += 1;
         }
- 
+
         /* Affect stats */
         borg.trait[BI_ASTR] += item->modifiers[OBJ_MOD_STR]
                                * player->obj_k->modifiers[OBJ_MOD_STR];
@@ -1449,27 +1453,57 @@ static void borg_notice_equipment(void)
         borg.trait[BI_ACON] += item->modifiers[OBJ_MOD_CON]
                                * player->obj_k->modifiers[OBJ_MOD_CON];
 
-        /* various slays */
-        borg.trait[BI_WS_ANIMAL] = item->slays[RF_ANIMAL];
-        borg.trait[BI_WS_EVIL]   = item->slays[RF_EVIL];
-        borg.trait[BI_WS_UNDEAD] = item->slays[RF_UNDEAD];
-        borg.trait[BI_WS_DEMON]  = item->slays[RF_DEMON];
-        borg.trait[BI_WS_ORC]    = item->slays[RF_ORC];
-        borg.trait[BI_WS_TROLL]  = item->slays[RF_TROLL];
-        borg.trait[BI_WS_GIANT]  = item->slays[RF_GIANT];
-        borg.trait[BI_WS_DRAGON] = item->slays[RF_DRAGON];
+        /* various slays: keep the largest multiplier across slots, as
+         * the combat code does.  Assigning them per slot made the last
+         * occupied slot (usually the light or boots, with no slays)
+         * erase the wielded weapon's slays. */
+        borg.trait[BI_WS_ANIMAL] = MAX(borg.trait[BI_WS_ANIMAL],
+            item->slays[RF_ANIMAL]);
+        borg.trait[BI_WS_EVIL]   = MAX(borg.trait[BI_WS_EVIL],
+            item->slays[RF_EVIL]);
+        borg.trait[BI_WS_UNDEAD] = MAX(borg.trait[BI_WS_UNDEAD],
+            item->slays[RF_UNDEAD]);
+        borg.trait[BI_WS_DEMON]  = MAX(borg.trait[BI_WS_DEMON],
+            item->slays[RF_DEMON]);
+        borg.trait[BI_WS_ORC]    = MAX(borg.trait[BI_WS_ORC],
+            item->slays[RF_ORC]);
+        borg.trait[BI_WS_TROLL]  = MAX(borg.trait[BI_WS_TROLL],
+            item->slays[RF_TROLL]);
+        borg.trait[BI_WS_GIANT]  = MAX(borg.trait[BI_WS_GIANT],
+            item->slays[RF_GIANT]);
+        borg.trait[BI_WS_DRAGON] = MAX(borg.trait[BI_WS_DRAGON],
+            item->slays[RF_DRAGON]);
+
+        /* the greater, race-destroying slays are stored under the same
+         * race flag with the largest multiplier */
+        if (item->slays[RF_UNDEAD] >= 5)
+            borg.trait[BI_WK_UNDEAD] = true;
+        if (item->slays[RF_DEMON] >= 5)
+            borg.trait[BI_WK_DEMON] = true;
+        if (item->slays[RF_DRAGON] >= 5)
+            borg.trait[BI_WK_DRAGON] = true;
 
         /* various brands */
-        if (item->brands[ELEM_ACID])
-            borg.trait[BI_WB_ACID] = true;
-        if (item->brands[ELEM_ELEC])
-            borg.trait[BI_WB_ELEC] = true;
-        if (item->brands[ELEM_FIRE])
-            borg.trait[BI_WB_FIRE] = true;
-        if (item->brands[ELEM_COLD])
-            borg.trait[BI_WB_COLD] = true;
-        if (item->brands[ELEM_POIS])
-            borg.trait[BI_WB_POIS] = true;
+        if (item->brands[BORG_BRAND_ACID2])
+            borg.trait[BI_WB_ACID2] = true;
+        if (item->brands[BORG_BRAND_ELEC2])
+            borg.trait[BI_WB_ELEC2] = true;
+        if (item->brands[BORG_BRAND_FIRE2])
+            borg.trait[BI_WB_FIRE2] = true;
+        if (item->brands[BORG_BRAND_COLD2])
+            borg.trait[BI_WB_COLD2] = true;
+        if (item->brands[BORG_BRAND_POIS2])
+            borg.trait[BI_WB_POIS2] = true;
+        if (item->brands[BORG_BRAND_ACID3])
+            borg.trait[BI_WB_ACID3] = true;
+        if (item->brands[BORG_BRAND_ELEC3])
+            borg.trait[BI_WB_ELEC3] = true;
+        if (item->brands[BORG_BRAND_FIRE3])
+            borg.trait[BI_WB_FIRE3] = true;
+        if (item->brands[BORG_BRAND_COLD3])
+            borg.trait[BI_WB_COLD3] = true;
+        if (item->brands[BORG_BRAND_POIS3])
+            borg.trait[BI_WB_POIS3] = true;
         if (of_has(item->flags, OF_IMPACT))
             borg.trait[BI_W_IMPACT] = true;
 
@@ -1529,8 +1563,6 @@ static void borg_notice_equipment(void)
             if ((item->modifiers[OBJ_MOD_LIGHT] > 0)
                 && (borg.trait[BI_CLASS] == CLASS_NECROMANCER))
                 borg.trait[BI_LIGHT]--;
-
-            borg.trait[BI_LIGHT] += item->modifiers[OBJ_MOD_LIGHT];
         }
 
         /* Boost mod moves */
@@ -1845,9 +1877,9 @@ static void borg_notice_equipment(void)
                    * (borg.trait[BI_CLEVEL] - player->class->magic.spell_first
                        + 1))
                 / 2);
-        borg.trait[BI_FAIL1] = 
+        borg.trait[BI_FAIL1] =
             borg_adj_mag_stat[borg.trait[BI_STR_INDEX + spell_stat]];
-        borg.trait[BI_FAIL2] = 
+        borg.trait[BI_FAIL2] =
             borg_adj_mag_fail[borg.trait[BI_STR_INDEX + spell_stat]];
     }
 
@@ -2058,7 +2090,7 @@ static void borg_notice_equipment(void)
 
     /* priest weapon penalty for non-blessed edged weapons */
     if (player_has(player, PF_BLESS_WEAPON)
-        && (item->tval == TV_HAFTED || 
+        && (item->tval == TV_HAFTED ||
             of_has(item->flags, OF_BLESSED))) {
         /* Reduce the real bonuses */
         borg.trait[BI_TOHIT] += 2;
@@ -3007,20 +3039,23 @@ void borg_notice_player(void)
     borg.trait[BI_GOLD] = player->au;
 
     /* A quick cheat to see if I missed a message about my status on some */
-    /* timed spells */
+    /* timed spells. This is common if the borg is stopped and restarted. */
     if (!borg.goal.recalling && player->word_recall)
         borg.goal.recalling = player->word_recall * 1000;
     if (borg.goal.recalling && !player->word_recall)
         borg.goal.recalling = 0;
     if (!borg.temp.prot_from_evil && player->timed[TMD_PROTEVIL])
         borg.temp.prot_from_evil = (player->timed[TMD_PROTEVIL] ? true : false);
-    if (!borg.temp.fast
-        && (player->timed[TMD_FAST] || player->timed[TMD_SPRINT]
-            || player->timed[TMD_TERROR]))
-        (borg.temp.fast = (player->timed[TMD_FAST] || player->timed[TMD_SPRINT]
-                              || player->timed[TMD_TERROR])
-                              ? true
-                              : false);
+    if (!borg.temp.fast && player->timed[TMD_FAST])
+        borg.temp.fast = true;
+    if (!borg.temp.sprint && player->timed[TMD_SPRINT])
+        borg.temp.sprint = true;
+    if (!borg.temp.terror && player->timed[TMD_TERROR])
+        borg.temp.terror = true;
+    if (!borg.temp.stone_skin && player->timed[TMD_STONESKIN])
+        borg.temp.stone_skin = true;
+    if (!borg.temp.slow && player->timed[TMD_SLOW])
+        borg.temp.slow = true;
     borg.temp.res_acid = (player->timed[TMD_OPP_ACID] ? true : false);
     borg.temp.res_elec = (player->timed[TMD_OPP_ELEC] ? true : false);
     borg.temp.res_fire = (player->timed[TMD_OPP_FIRE] ? true : false);
@@ -3133,11 +3168,13 @@ void borg_notice_player(void)
     }
 
     /* Track if Sauron is dead Cheat */
-    borg.trait[BI_SAURON_DEAD] = borg_race_death[borg_sauron_id];
+    borg.trait[BI_SAURON_DEAD] = borg_race_death[borg.id.sauron];
 }
 
 void borg_trait_init(void)
 {
+    borg_trait_free();
+
     borg.has        = mem_zalloc(z_info->k_max * sizeof(int));
     borg.trait      = mem_zalloc(BI_MAX * sizeof(int));
     borg.activation = mem_zalloc(z_info->act_max * sizeof(int));
@@ -3145,11 +3182,14 @@ void borg_trait_init(void)
 
 void borg_trait_free(void)
 {
-    mem_free(borg.has);
+    if (borg.has)
+        mem_free(borg.has);
     borg.has = NULL;
-    mem_free(borg.trait);
+    if (borg.trait)
+        mem_free(borg.trait);
     borg.trait = NULL;
-    mem_free(borg.activation);
+    if (borg.activation)
+        mem_free(borg.activation);
     borg.activation = NULL;
 }
 

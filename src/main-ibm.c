@@ -1,6 +1,7 @@
-/* File: main-ibm.c */
-
-/*
+/**
+ * \file main-ibm.c
+ * \brief Angband DOS port
+ *
  * Copyright (c) 1997 Ben Harrison, and others
  *
  * This work is free software; you can redistribute it and/or modify it
@@ -13,12 +14,9 @@
  *    This software may be copied and distributed for educational, research,
  *    and not for profit purposes provided that this copyright and statement
  *    are included in all such copies.  Other copyrights may also apply.
- */
-
-/* Purpose: Visual Display Support for "z-term.c", for the IBM */
-
-
-/*
+ *
+ * Provides an implementation for DOS hooked into main.c and ui-term.c
+ *
  * Original code by "Billy Tanksley (wtanksle@ucsd.edu)"
  * Use "Makefile.ibm" to compile Angband using this file.
  *
@@ -1166,14 +1164,14 @@ static void Term_nuke_ibm(term *t)
 	curs_set(1);
 }
 
-int Term_iswprint_ibm(wint_t wc)
+static int Term_iswprint_ibm(wint_t wc)
 {
 	int retval;
 	retval = (wc < 0x100);
 	return retval;
 }
 
-wchar_t *Term_wcschr_ibm(const wchar_t *s, wchar_t c) {
+static wchar_t *Term_wcschr_ibm(const wchar_t *s, wchar_t c) {
 	wchar_t cc = c;
 
 	while (*s) {
@@ -1190,7 +1188,7 @@ wchar_t *Term_wcschr_ibm(const wchar_t *s, wchar_t c) {
 	return 0;
 }
 
-size_t Term_wcslen_ibm(const wchar_t *s) {
+static size_t Term_wcslen_ibm(const wchar_t *s) {
 	const wchar_t *p;
 
 	if (s == 0) {

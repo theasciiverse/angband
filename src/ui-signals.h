@@ -19,10 +19,12 @@
 #ifndef INCLUDED_UI_SIGNALS_H
 #define INCLUDED_UI_SIGNALS_H
 
-extern int16_t signal_count;
+#include "h-basic.h"
 
-void signals_ignore_tstp(void);
-void signals_handle_tstp(void);
-void signals_init(void);
+extern volatile sig_atomic_t signal_count;
+
+void signals_init(bool hup_disconnects, bool tstp_default);
+void signals_protect(bool on);
+void signals_perform_deferred_suspend(void);
 
 #endif /* INCLUDED_UI_SIGNALS_H */

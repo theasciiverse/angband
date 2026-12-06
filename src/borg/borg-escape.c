@@ -33,6 +33,7 @@
 #include "borg-item-val.h"
 #include "borg-magic.h"
 #include "borg-projection.h"
+#include "borg-think-dungeon-util.h"
 #include "borg-trait.h"
 #include "borg-update.h"
 #include "borg.h"
@@ -77,7 +78,7 @@ bool borg_recall(void)
                     /* Special check on deep levels */
                     if (borg.trait[BI_CDEPTH] >= 80 && borg.trait[BI_CDEPTH] < 100
                         && /* Deep */
-                        borg_race_death[borg_sauron_id] != 0) /* Sauron is Dead */
+                        borg_race_death[borg.id.sauron] != 0) /* Sauron is Dead */
                     {
                         /* Do reset Depth */
                         borg_note("# Resetting recall depth.");
@@ -320,7 +321,7 @@ int borg_freedom(int y, int x)
 /*
  * Help determine if PHASE_DOOR seems like a good idea
  */
-bool borg_caution_phase(int emergency, int turns)
+bool borg_safe_to_phase(int emergency, int turns)
 {
     int n, k, i, d, x, y, p;
 
@@ -427,8 +428,9 @@ bool borg_caution_teleport(int emergency, int turns)
     q_x = w_x / borg_panel_wid();
     q_y = w_y / borg_panel_hgt();
 
-    /* must have the ability */
-    if (!borg.trait[BI_ATELEPORT] || !borg.trait[BI_AESCAPE])
+    /* must have the ability: a teleport scroll or spell, or a teleport
+     * staff or activation */
+    if (!borg.trait[BI_ATELEPORT] && !borg.trait[BI_AESCAPE])
         return false;
 
     /* Simulate 100 attempts */
@@ -460,7 +462,7 @@ bool borg_caution_teleport(int emergency, int turns)
                         && borg_detect_wall[q_y + 0][q_x + 1] == true
                         && borg_detect_wall[q_y + 1][q_x + 0] == true
                         && borg_detect_wall[q_y + 1][q_x + 1] == true)
-                    || borg_t > 2000))
+                    || borg_timer(borg.time.level) > 2000))
                 continue;
 
             /* Skip walls */
@@ -578,11 +580,11 @@ bool borg_dimension_door(int allow_fail)
 
     /* Require ability (right now) */
     if (!borg_spell_okay_fail(DIMENSION_DOOR, allow_fail))
-        return 0;
+        return false;
 
     /* if we are attacking, calculate gains, but if this is just a teleport */
     /* the current danger is the starting point */
-    best_d = borg_fear_region[borg.c.y][borg.c.x];
+    best_d = borg_fear_region[borg.c.y / 11][borg.c.x / 11];
 
     /* Pick a location */
     for (x_off = range * -1; x_off < range; x_off++) {
@@ -607,7 +609,7 @@ bool borg_dimension_door(int allow_fail)
         }
     }
 
-    if (best_d < borg_fear_region[borg.c.y][borg.c.x]) {
+    if (best_d < borg_fear_region[borg.c.y / 11][borg.c.x / 11  ]) {
         borg_target(best, false);
 
         borg_spell(DIMENSION_DOOR);
@@ -643,7 +645,7 @@ static bool borg_teleport_off_level(void)
  */
 bool borg_escape(int b_q)
 {
-
+    bool ran = false;
     int risky_boost = 0;
     int j;
     int glyphs = 0;
@@ -682,7 +684,7 @@ bool borg_escape(int b_q)
     if ((borg.trait[BI_CDEPTH] == 100)
         && borg.trait[BI_CURHP] >= (borg.trait[BI_MAXHP] * 5 / 10)) {
         /* In a sea of runes */
-        if (borg_morgoth_position)
+        if (borg.morgoth_position)
             return false;
 
         /* Scan neighbors */
@@ -720,62 +722,72 @@ bool borg_escape(int b_q)
     /* 1. really scary, I'm about to die */
     /* Try an emergency teleport, or phase door as last resort */
     if (borg.trait[BI_ISHEAVYSTUN]
-        || (b_q > avoidance * (45 + risky_boost) / 10)
-        || ((b_q > avoidance * (40 + risky_boost) / 10)
-            && borg_fighting_unique >= 10 && borg.trait[BI_CDEPTH] == 100
+        || (b_q > borg.avoidance * (45 + risky_boost) / 10)
+        || ((b_q > borg.avoidance * (40 + risky_boost) / 10)
+            && borg.near.unique >= 10 && borg.trait[BI_CDEPTH] == 100
             && borg.trait[BI_CURHP] < 600)
-        || ((b_q > avoidance * (30 + risky_boost) / 10)
-            && borg_fighting_unique >= 10 && borg.trait[BI_CDEPTH] == 99
+        || ((b_q > borg.avoidance * (30 + risky_boost) / 10)
+            && borg.near.unique >= 10 && borg.trait[BI_CDEPTH] == 99
             && borg.trait[BI_CURHP] < 600)
-        || ((b_q > avoidance * (25 + risky_boost) / 10)
-            && borg_fighting_unique >= 1 && borg_fighting_unique <= 8
+        || ((b_q > borg.avoidance * (25 + risky_boost) / 10)
+            && borg.near.unique >= 1 && borg.near.unique <= 8
             && borg.trait[BI_CDEPTH] >= 95 && borg.trait[BI_CURHP] < 550)
-        || ((b_q > avoidance * (17 + risky_boost) / 10)
-            && borg_fighting_unique >= 1 && borg_fighting_unique <= 8
+        || ((b_q > borg.avoidance * (17 + risky_boost) / 10)
+            && borg.near.unique >= 1 && borg.near.unique <= 8
             && borg.trait[BI_CDEPTH] < 95)
-        || ((b_q > avoidance * (15 + risky_boost) / 10)
-            && !borg_fighting_unique)) {
+        || ((b_q > borg.avoidance * (15 + risky_boost) / 10)
+            && !borg.near.unique)) {
 
         int tmp_allow_fail = 15;
 
-        if (borg_escape_stair()
-            || (borg_allow_teleport()
-                && (borg_dimension_door(tmp_allow_fail - 10)
-                    || borg_spell_fail(TELEPORT_SELF, tmp_allow_fail - 10)
-                    || borg_spell_fail(PORTAL, tmp_allow_fail - 10)
-                    || borg_shadow_shift(tmp_allow_fail - 10)
-                    || borg_read_scroll(sv_scroll_teleport)
-                    || borg_use_staff_fail(sv_staff_teleportation)
-                    || borg_activate_item(act_tele_long)
-                    || borg_teleport_off_level()
+        if (borg_escape_stair())
+            ran = true;
+        if (!ran && borg_allow_teleport()) {
+            if (borg_dimension_door(tmp_allow_fail - 10)
+                || borg_spell_fail(TELEPORT_SELF, tmp_allow_fail - 10)
+                || borg_spell_fail(PORTAL, tmp_allow_fail - 10)
+                || borg_shadow_shift(tmp_allow_fail - 10)
+                || borg_read_scroll(sv_scroll_teleport)
+                || borg_use_staff_fail(sv_staff_teleportation)
+                || borg_activate_item(act_tele_long)
+                || borg_teleport_off_level())
+                ran = true;
 
-                    /* revisit spells, increased fail rate */
-                    || borg_dimension_door(tmp_allow_fail + 9)
+            if (!ran &&
+                /* revisit spells, increased fail rate */
+                (borg_dimension_door(tmp_allow_fail + 9)
                     || borg_spell_fail(TELEPORT_SELF, tmp_allow_fail + 9)
                     || borg_spell_fail(PORTAL, tmp_allow_fail + 9)
-                    || borg_shadow_shift(tmp_allow_fail + 9) ||
+                    || borg_shadow_shift(tmp_allow_fail + 9)))
+                ran = true;
 
-                    /* revisit teleport, increased fail rate */
-                    borg_use_staff(sv_staff_teleportation) ||
+            if (!ran &&
+                (/* revisit teleport, increased fail rate */
+                    borg_use_staff(sv_staff_teleportation)
+                    || /* Attempt Teleport Level */
+                    borg_spell_fail(TELEPORT_LEVEL, tmp_allow_fail + 9)))
+                ran = true;
 
-                    /* Attempt Teleport Level */
-                    borg_spell_fail(TELEPORT_LEVEL, tmp_allow_fail + 9) ||
-
-                    /* try phase at least, with some hedging of the safety of
-                       landing zone */
-                    (borg_caution_phase(75, 2)
-                        && (borg_read_scroll(sv_scroll_phase_door)
-                            || borg_activate_item(act_tele_phase)
-                            || borg_spell_fail(PHASE_DOOR, tmp_allow_fail)
-                            || borg_spell_fail(PORTAL, tmp_allow_fail)))))) {
-            /* Flee! */
-            borg_note("# Danger Level 1.");
-            /* Reset timer if borg was in a anti-summon corridor */
-            if (borg_t - borg_t_antisummon < 50)
-                borg_t_antisummon = 0;
-            return true;
+            /* try phase at least, with some hedging of the safety of
+               landing zone */
+            if (!ran
+                && (borg_safe_to_phase(75, 2)
+                    && (borg_read_scroll(sv_scroll_phase_door)
+                        || borg_activate_item(act_tele_phase)
+                        || borg_spell_fail(PHASE_DOOR, tmp_allow_fail)
+                        || borg_spell_fail(PORTAL, tmp_allow_fail))))
+                ran = true;
+        }
+        if (ran) {
+                /* Flee! */
+                borg_note("# Danger Level 1.");
+                /* Reset timer if borg was in a anti-summon corridor */
+                if (borg_timer(borg.time.antisummon) < 50)
+                    borg.time.antisummon = 0;
+                return true;
         }
 
+        /* pretend we have max mana for emergency teleportation */
         borg.trait[BI_CURSP] = borg.trait[BI_MAXSP];
 
         /* try to teleport, get far away from here */
@@ -790,23 +802,23 @@ bool borg_escape(int b_q)
             /* Flee! */
             borg_note("# Danger Level 1.1  Critical Attempt");
             /* Reset timer if borg was in a anti-summon corridor */
-            if (borg_t - borg_t_antisummon < 50)
-                borg_t_antisummon = 0;
+            if (borg_timer(borg.time.antisummon) < 50)
+                borg.time.antisummon = 0;
             return true;
         }
 
         /* emergency phase activation no concern for safety of landing zone. */
         if (borg.trait[BI_CDEPTH]
             && ((borg.trait[BI_CURHP] < borg.trait[BI_MAXHP] * 1 / 10
-                    || b_q > avoidance * (45 + risky_boost) / 10)
+                    || b_q > borg.avoidance * (45 + risky_boost) / 10)
                 && (borg_activate_item(act_tele_phase)
                     || borg_read_scroll(sv_scroll_phase_door)))) {
             /* Flee! */
             borg.escapes--; /* a phase isn't really an escape */
             borg_note("# Danger Level 1.2  Critical Phase");
             /* Reset timer if borg was in a anti-summon corridor */
-            if (borg_t - borg_t_antisummon < 50)
-                borg_t_antisummon = 0;
+            if (borg_timer(borg.time.antisummon) < 50)
+                borg.time.antisummon = 0;
             return true;
         }
 
@@ -820,8 +832,8 @@ bool borg_escape(int b_q)
             /* Flee! */
             borg_note("# Danger Level 1.3  Critical Attempt");
             /* Reset timer if borg was in a anti-summon corridor */
-            if (borg_t - borg_t_antisummon < 50)
-                borg_t_antisummon = 0;
+            if (borg_timer(borg.time.antisummon) < 50)
+                borg.time.antisummon = 0;
             return true;
         }
 
@@ -832,8 +844,8 @@ bool borg_escape(int b_q)
     /* If fighting a unique and at the end of the game try to stay and
      * finish the fight.  Only bail out in extreme danger as above.
      */
-    if (b_q < avoidance * (25 + risky_boost) / 10 && borg_fighting_unique >= 1
-        && borg_fighting_unique <= 3 && borg.trait[BI_CDEPTH] >= 97)
+    if (b_q < borg.avoidance * (25 + risky_boost) / 10 && borg.near.unique >= 1
+        && borg.near.unique <= 3 && borg.trait[BI_CDEPTH] >= 97)
         return false;
 
     /* 2 - a bit more scary/
@@ -841,14 +853,14 @@ bool borg_escape(int b_q)
      * do not escape from uniques so quick
      */
     if (borg.trait[BI_ISHEAVYSTUN]
-        || ((b_q > avoidance * (3 + risky_boost) / 10)
+        || ((b_q > borg.avoidance * (3 + risky_boost) / 10)
             && borg.trait[BI_CLASS] == CLASS_MAGE && borg.trait[BI_CURSP] <= 20
             && borg.trait[BI_MAXCLEVEL] >= 45)
-        || ((b_q > avoidance * (13 + risky_boost) / 10)
-            && borg_fighting_unique >= 1 && borg_fighting_unique <= 8
+        || ((b_q > borg.avoidance * (13 + risky_boost) / 10)
+            && borg.near.unique >= 1 && borg.near.unique <= 8
             && borg.trait[BI_CDEPTH] != 99)
-        || ((b_q > avoidance * (11 + risky_boost) / 10)
-            && !borg_fighting_unique)) {
+        || ((b_q > borg.avoidance * (11 + risky_boost) / 10)
+            && !borg.near.unique)) {
 
         /* Try teleportation */
         if (borg_escape_stair()
@@ -870,20 +882,20 @@ bool borg_escape(int b_q)
 
             /* Success */
             /* Reset timer if borg was in a anti-summon corridor */
-            if (borg_t - borg_t_antisummon < 50)
-                borg_t_antisummon = 0;
+            if (borg_timer(borg.time.antisummon) < 50)
+                borg.time.antisummon = 0;
             return true;
         }
         /* Phase door, if useful */
-        if (borg_caution_phase(50, 2) && borg_t - borg_t_antisummon > 50
+        if (borg_safe_to_phase(50, 2) && borg_timer(borg.time.antisummon) > 50
             && (borg_spell(PHASE_DOOR) || borg_spell(PORTAL)
                 || borg_read_scroll(sv_scroll_phase_door)
                 || borg_activate_item(act_tele_phase))) {
             /* Flee! */
             borg_note("# Danger Level 2.2");
             /* Reset timer if borg was in a anti-summon corridor */
-            if (borg_t - borg_t_antisummon < 50)
-                borg_t_antisummon = 0;
+            if (borg_timer(borg.time.antisummon) < 50)
+                borg.time.antisummon = 0;
             /* Success */
             return true;
         }
@@ -892,28 +904,36 @@ bool borg_escape(int b_q)
     /* 3- not too bad */
     /* also run if stunned or it is scary here */
     if (borg.trait[BI_ISHEAVYSTUN]
-        || ((b_q > avoidance * (13 + risky_boost) / 10)
-            && borg_fighting_unique >= 2 && borg_fighting_unique <= 8)
-        || ((b_q > avoidance * (10 + risky_boost) / 10)
-            && !borg_fighting_unique)
-        || ((b_q > avoidance * (10 + risky_boost) / 10)
+        || ((b_q > borg.avoidance * (13 + risky_boost) / 10)
+            && borg.near.unique >= 2 && borg.near.unique <= 8)
+        || ((b_q > borg.avoidance * (10 + risky_boost) / 10)
+            && !borg.near.unique)
+        || ((b_q > borg.avoidance * (10 + risky_boost) / 10)
             && borg.trait[BI_ISAFRAID]
             && (borg.trait[BI_AMISSILES] <= 0
                 && borg.trait[BI_CLASS] == CLASS_WARRIOR))) {
+
+        /* take the stairs if we are on some */
+        if (borg_escape_stair())
+            ran = true;
+
         /* Phase door, if useful */
-        if ((borg_escape_stair() || borg_caution_phase(25, 2))
-            && borg_t - borg_t_antisummon > 50
-            && (borg_spell_fail(PHASE_DOOR, allow_fail)
-                || borg_spell_fail(PORTAL, allow_fail)
-                || borg_activate_item(act_tele_phase)
-                || borg_read_scroll(sv_scroll_phase_door))) {
+        if (!ran && (borg_safe_to_phase(25, 2))
+            && (borg_timer(borg.time.antisummon) > 50
+                && (borg_spell_fail(PHASE_DOOR, allow_fail)
+                    || borg_spell_fail(PORTAL, allow_fail)
+                    || borg_activate_item(act_tele_phase)
+                    || borg_read_scroll(sv_scroll_phase_door))))
+            ran = true;
+        if (ran)
+        {
             /* Flee! */
             borg.escapes--; /* a phase isn't really an escape */
             borg_note("# Danger Level 3.1");
 
             /* Reset timer if borg was in a anti-summon corridor */
-            if (borg_t - borg_t_antisummon < 50)
-                borg_t_antisummon = 0;
+            if (borg_timer(borg.time.antisummon) < 50)
+                borg.time.antisummon = 0;
 
             /* Success */
             return true;
@@ -933,14 +953,15 @@ bool borg_escape(int b_q)
             borg_note("# Danger Level 3.2");
 
             /* Reset timer if borg was in a anti-summon corridor */
-            if (borg_t - borg_t_antisummon < 50)
-                borg_t_antisummon = 0;
+            if (borg_timer(borg.time.antisummon) < 50)
+                borg.time.antisummon = 0;
 
             /* Success */
             return true;
         }
         /* Phase door, if useful */
-        if (borg_caution_phase(75, 2) && borg_t - borg_t_antisummon > 50
+        if (borg_safe_to_phase(75, 2)
+            && borg_timer(borg.time.antisummon) > 50
             && (borg_spell_fail(PHASE_DOOR, allow_fail)
                 || borg_spell_fail(PORTAL, allow_fail)
                 || borg_shadow_shift(allow_fail)
@@ -951,8 +972,8 @@ bool borg_escape(int b_q)
             borg_note("# Danger Level 3.3");
 
             /* Reset timer if borg was in a anti-summon corridor */
-            if (borg_t - borg_t_antisummon < 50)
-                borg_t_antisummon = 0;
+            if (borg_timer(borg.time.antisummon) < 50)
+                borg.time.antisummon = 0;
 
             /* Success */
             return true;
@@ -964,8 +985,8 @@ bool borg_escape(int b_q)
             borg_note("# Danger Level 3.4");
 
             /* Reset timer if borg was in a anti-summon corridor */
-            if (borg_t - borg_t_antisummon < 50)
-                borg_t_antisummon = 0;
+            if (borg_timer(borg.time.antisummon) < 50)
+                borg.time.antisummon = 0;
 
             /* Success */
             return true;
@@ -974,8 +995,8 @@ bool borg_escape(int b_q)
         /* if we got this far we tried to escape but couldn't... */
         /* time to flee */
         if (!borg.goal.fleeing
-            && (!borg_fighting_unique || borg.trait[BI_CLEVEL] < 35)
-            && !vault_on_level) {
+            && (!borg.near.unique || borg.trait[BI_CLEVEL] < 35)
+            && !borg.status.vault) {
             /* Note */
             borg_note("# Fleeing (failed to teleport)");
 
@@ -985,8 +1006,8 @@ bool borg_escape(int b_q)
 
         /* Flee now */
         if (!borg.goal.leaving
-            && (!borg_fighting_unique || borg.trait[BI_CLEVEL] < 35)
-            && !vault_on_level) {
+            && (!borg.near.unique || borg.trait[BI_CLEVEL] < 35)
+            && !borg.status.vault) {
             /* Flee! */
             borg_note("# Leaving (failed to teleport)");
 
@@ -995,32 +1016,39 @@ bool borg_escape(int b_q)
         }
     }
     /* 4- not too scary but I'm compromised */
-    if ((b_q > avoidance * (8 + risky_boost) / 10
+    if ((b_q > borg.avoidance * (8 + risky_boost) / 10
             && (borg.trait[BI_CLEVEL] < 35
                 || borg.trait[BI_CURHP] <= borg.trait[BI_MAXHP] / 3))
-        || ((b_q > avoidance * (9 + risky_boost) / 10)
-            && borg_fighting_unique >= 1 && borg_fighting_unique <= 8
+        || ((b_q > borg.avoidance * (9 + risky_boost) / 10)
+            && borg.near.unique >= 1 && borg.near.unique <= 8
             && (borg.trait[BI_CLEVEL] < 35
                 || borg.trait[BI_CURHP] <= borg.trait[BI_MAXHP] / 3))
-        || ((b_q > avoidance * (6 + risky_boost) / 10)
-            && borg.trait[BI_CLEVEL] <= 20 && !borg_fighting_unique)
-        || ((b_q > avoidance * (6 + risky_boost) / 10)
+        || ((b_q > borg.avoidance * (6 + risky_boost) / 10)
+            && borg.trait[BI_CLEVEL] <= 20 && !borg.near.unique)
+        || ((b_q > borg.avoidance * (6 + risky_boost) / 10)
             && borg.trait[BI_CLEVEL] <= 35)) {
+
+        /* take the stairs if we are on some */
+        if (borg_escape_stair())
+            ran = true;
         /* Phase door, if useful */
-        if ((borg_escape_stair() || borg_caution_phase(20, 2))
-            && borg_t - borg_t_antisummon > 50
+        if (!ran && (borg_safe_to_phase(20, 2))
+            && borg_timer(borg.time.antisummon)    > 50
             && (borg_spell_fail(PHASE_DOOR, allow_fail)
                 || borg_spell_fail(PORTAL, allow_fail)
                 || borg_activate_item(act_tele_phase)
                 || borg_shadow_shift(allow_fail)
-                || borg_read_scroll(sv_scroll_phase_door))) {
+                || borg_read_scroll(sv_scroll_phase_door)))
+            ran = true;
+        if (ran)
+        {
             /* Flee! */
             borg.escapes--; /* a phase isn't really an escape */
             borg_note("# Danger Level 4.1");
 
             /* Reset timer if borg was in a anti-summon corridor */
-            if (borg_t - borg_t_antisummon < 50)
-                borg_t_antisummon = 0;
+            if (borg_timer(borg.time.antisummon) < 50)
+                borg.time.antisummon = 0;
 
             /* Success */
             return true;
@@ -1039,8 +1067,8 @@ bool borg_escape(int b_q)
             borg_note("# Danger Level 4.2");
 
             /* Reset timer if borg was in a anti-summon corridor */
-            if (borg_t - borg_t_antisummon < 50)
-                borg_t_antisummon = 0;
+            if (borg_timer(borg.time.antisummon) < 50)
+                borg.time.antisummon = 0;
 
             /* Success */
             return true;
@@ -1048,8 +1076,8 @@ bool borg_escape(int b_q)
 
         /* if we got this far we tried to escape but couldn't... */
         /* time to flee */
-        if (!borg.goal.fleeing && !borg_fighting_unique
-            && borg.trait[BI_CLEVEL] < 25 && !vault_on_level) {
+        if (!borg.goal.fleeing && !borg.near.unique
+            && borg.trait[BI_CLEVEL] < 25 && !borg.status.vault) {
             /* Note */
             borg_note("# Fleeing (failed to teleport)");
 
@@ -1058,7 +1086,7 @@ bool borg_escape(int b_q)
         }
 
         /* Flee now */
-        if (!borg.goal.leaving && !borg_fighting_unique && !vault_on_level) {
+        if (!borg.goal.leaving && !borg.near.unique && !borg.status.vault) {
             /* Flee! */
             borg_note("# Leaving (failed to teleport)");
 
@@ -1069,7 +1097,8 @@ bool borg_escape(int b_q)
         if (((borg.trait[BI_CLASS] == CLASS_MAGE
                  || borg.trait[BI_CLASS] == CLASS_NECROMANCER)
                 && borg.trait[BI_CLEVEL] <= 35)
-            && borg_caution_phase(65, 2) && borg_t - borg_t_antisummon > 50
+            && borg_safe_to_phase(65, 2)
+            && borg_timer(borg.time.antisummon) > 50
             && (borg_spell_fail(PHASE_DOOR, allow_fail)
                 || borg_activate_item(act_tele_phase)
                 || borg_activate_item(act_tele_long)
@@ -1078,8 +1107,8 @@ bool borg_escape(int b_q)
             borg.escapes--; /* a phase isn't really an escape */
             borg_note("# Danger Level 4.3");
             /* Reset timer if borg was in a anti-summon corridor */
-            if (borg_t - borg_t_antisummon < 50)
-                borg_t_antisummon = 0;
+            if (borg_timer(borg.time.antisummon) < 50)
+                borg.time.antisummon = 0;
 
             /* Success */
             return true;
@@ -1088,21 +1117,30 @@ bool borg_escape(int b_q)
 
     /* 5- not too scary but I'm very low level  */
     if (borg.trait[BI_CLEVEL] < 10
-        && (b_q > avoidance * (5 + risky_boost) / 10
-            || (b_q > avoidance * (7 + risky_boost) / 10
-                && borg_fighting_unique >= 1 && borg_fighting_unique <= 8))) {
+        && (b_q > borg.avoidance * (5 + risky_boost) / 10
+            || (b_q > borg.avoidance * (7 + risky_boost) / 10
+                && borg.near.unique >= 1 && borg.near.unique <= 8))) {
+
+        /* take the stairs if we are on some */
+        if (borg_escape_stair())
+            ran = true;
+
         /* Phase door, if useful */
-        if ((borg_escape_stair() || borg_caution_phase(20, 2))
+        if (!ran && (borg_safe_to_phase(20, 2))
             && (borg_spell_fail(PHASE_DOOR, allow_fail)
                 || borg_spell_fail(PORTAL, allow_fail)
                 || borg_activate_item(act_tele_phase)
                 || borg_shadow_shift(allow_fail)
-                || borg_read_scroll(sv_scroll_phase_door))) {
+                || borg_read_scroll(sv_scroll_phase_door)))
+            ran = true;
+
+        if (ran)
+        {
             /* Flee! */
             borg_note("# Danger Level 5.1");
             /* Reset timer if borg was in a anti-summon corridor */
-            if (borg_t - borg_t_antisummon < 50)
-                borg_t_antisummon = 0;
+            if (borg_timer(borg.time.antisummon) < 50)
+                borg.time.antisummon = 0;
 
             /* Success */
             return true;
@@ -1121,8 +1159,8 @@ bool borg_escape(int b_q)
             borg_note("# Danger Level 5.2");
 
             /* Reset timer if borg was in a anti-summon corridor */
-            if (borg_t - borg_t_antisummon < 50)
-                borg_t_antisummon = 0;
+            if (borg_timer(borg.time.antisummon) < 50)
+                borg.time.antisummon = 0;
 
             /* Success */
             return true;
@@ -1130,7 +1168,7 @@ bool borg_escape(int b_q)
 
         /* if we got this far we tried to escape but couldn't... */
         /* time to flee */
-        if (!borg.goal.fleeing && !borg_fighting_unique) {
+        if (!borg.goal.fleeing && !borg.near.unique) {
             /* Note */
             borg_note("# Fleeing (failed to teleport)");
 
@@ -1139,7 +1177,7 @@ bool borg_escape(int b_q)
         }
 
         /* Flee now */
-        if (!borg.goal.leaving && !borg_fighting_unique) {
+        if (!borg.goal.leaving && !borg.near.unique) {
             /* Flee! */
             borg_note("# Leaving (failed to teleport)");
 
@@ -1150,7 +1188,7 @@ bool borg_escape(int b_q)
         if (((borg.trait[BI_CLASS] == CLASS_MAGE
                  || borg.trait[BI_CLASS] == CLASS_NECROMANCER)
                 && borg.trait[BI_CLEVEL] <= 8)
-            && borg_caution_phase(65, 2)
+            && borg_safe_to_phase(65, 2)
             && (borg_spell_fail(PHASE_DOOR, allow_fail)
                 || borg_activate_item(act_tele_phase)
                 || borg_read_scroll(sv_scroll_phase_door)
@@ -1159,8 +1197,8 @@ bool borg_escape(int b_q)
             borg.escapes--; /* a phase isn't really an escape */
             borg_note("# Danger Level 5.3");
             /* Reset timer if borg was in a anti-summon corridor */
-            if (borg_t - borg_t_antisummon < 50)
-                borg_t_antisummon = 0;
+            if (borg_timer(borg.time.antisummon) < 50)
+                borg.time.antisummon = 0;
 
             /* Success */
             return true;
@@ -1171,23 +1209,31 @@ bool borg_escape(int b_q)
     if ((borg.trait[BI_CLASS] == CLASS_MAGE
             || borg.trait[BI_CLASS] == CLASS_PRIEST
             || borg.trait[BI_CLASS] == CLASS_NECROMANCER)
-        && (b_q > avoidance * (6 + risky_boost) / 10
-            || (b_q > avoidance * (8 + risky_boost) / 10
-                && borg_fighting_unique >= 1 && borg_fighting_unique <= 8))
+        && (b_q > borg.avoidance * (6 + risky_boost) / 10
+            || (b_q > borg.avoidance * (8 + risky_boost) / 10
+                && borg.near.unique >= 1 && borg.near.unique <= 8))
         && (borg.trait[BI_CURSP] <= (borg.trait[BI_MAXSP] * 1 / 10)
             && borg.trait[BI_MAXSP] >= 100)) {
+        /* take the stairs if we are on some */
+        if (borg_escape_stair())
+            ran = true;
+
         /* Phase door, if useful */
-        if ((borg_escape_stair() || borg_caution_phase(20, 2))
-            && borg_t - borg_t_antisummon > 50
+        if (!ran && (borg_safe_to_phase(20, 2))
+            && borg_timer(borg.time.antisummon) > 50
             && (borg_spell_fail(PHASE_DOOR, allow_fail)
                 || borg_spell_fail(PORTAL, allow_fail)
                 || borg_activate_item(act_tele_phase)
-                || borg_read_scroll(sv_scroll_phase_door))) {
+                || borg_read_scroll(sv_scroll_phase_door)))
+            ran = true;
+
+        if (ran)
+        {
             /* Flee! */
             borg_note("# Danger Level 6.1");
             /* Reset timer if borg was in a anti-summon corridor */
-            if (borg_t - borg_t_antisummon < 50)
-                borg_t_antisummon = 0;
+            if (borg_timer(borg.time.antisummon) < 50)
+                borg.time.antisummon = 0;
 
             /* Success */
             return true;
@@ -1205,8 +1251,8 @@ bool borg_escape(int b_q)
             borg_note("# Danger Level 6.2");
 
             /* Reset timer if borg was in a anti-summon corridor */
-            if (borg_t - borg_t_antisummon < 50)
-                borg_t_antisummon = 0;
+            if (borg_timer(borg.time.antisummon) < 50)
+                borg.time.antisummon = 0;
 
             /* Success */
             return true;
@@ -1225,8 +1271,8 @@ bool borg_escape(int b_q)
             borg.escapes--; /* a phase isn't really an escape */
 
             /* Reset timer if borg was in a anti-summon corridor */
-            if (borg_t - borg_t_antisummon < 50)
-                borg_t_antisummon = 0;
+            if (borg_timer(borg.time.antisummon) < 50)
+                borg.time.antisummon = 0;
 
             /* Success */
             return true;
@@ -1235,18 +1281,25 @@ bool borg_escape(int b_q)
 
     /* 8- not too scary but twitching */
     if (borg.times_twitch > 50) {
+        /* take the stairs if we are on some */
+        if (borg_escape_stair())
+            ran = true;
+
         /* Phase door, if useful */
-        if ((borg_escape_stair() || borg_caution_phase(20, 2))
-            && borg_t - borg_t_antisummon > 50
+        if (!ran && (borg_safe_to_phase(20, 2)
+            && borg_timer(borg.time.antisummon) > 50
             && (borg_spell_fail(PHASE_DOOR, allow_fail)
                 || borg_spell_fail(PORTAL, allow_fail)
                 || borg_activate_item(act_tele_phase)
-                || borg_read_scroll(sv_scroll_phase_door))) {
+                || borg_read_scroll(sv_scroll_phase_door))))
+            ran = true;
+        if (ran)
+        {
             /* Flee! */
             borg_note("# Danger Level 8");
             /* Reset timer if borg was in a anti-summon corridor */
-            if (borg_t - borg_t_antisummon < 50)
-                borg_t_antisummon = 0;
+            if (borg_timer(borg.time.antisummon) < 50)
+                borg.time.antisummon = 0;
 
             /* no longer twitchy */
             borg.times_twitch = 0;
@@ -1268,8 +1321,8 @@ bool borg_escape(int b_q)
             borg_note("# Danger Level 8");
 
             /* Reset timer if borg was in a anti-summon corridor */
-            if (borg_t - borg_t_antisummon < 50)
-                borg_t_antisummon = 0;
+            if (borg_timer(borg.time.antisummon) < 50)
+                borg.time.antisummon = 0;
 
             /* no longer twitchy */
             borg.times_twitch = 0;

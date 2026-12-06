@@ -1276,7 +1276,9 @@ void do_cmd_accept_character(struct command *cmd)
 	/* Restore the standard artifacts (randarts may have been loaded) */
 	cleanup_parser(&randart_parser);
 	deactivate_randart_file();
-	run_parser(&artifact_parser);
+	if (run_parser(&artifact_parser)) {
+		quit("Could not parse artifact.txt.");
+	}
 
 	/* Now only randomize the artifacts if required */
 	if (OPT(player, birth_randarts)) {
@@ -1427,7 +1429,7 @@ static int roman_to_int(const char *roman)
 {
 	size_t i;
 	int n = 0;
-	char *p;
+	const char *p;
 
 	char roman_token_chr1[] = "MDCLXVI";
 	const char *roman_token_chr2[] = {0, 0, "DM", 0, "LC", 0, "VX"};

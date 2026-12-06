@@ -28,9 +28,11 @@
 #include "borg-cave.h"
 
 /*
- * Threshold where the borg will attempt to dig things
+ * Threshold where the borg will attempt to dig things; related to the
+ * thresholds implied in player-calcs.c's calc_digging_chances()
  */
-#define BORG_DIG      13
+#define BORG_DIG      10
+#define BORG_DIG_MOD  20
 #define BORG_DIG_HARD 40
 
 /*
@@ -111,24 +113,6 @@ extern struct borg_track track_door;
  * Track closed doors which started closed
  */
 extern struct borg_track track_closed;
-
-extern bool borg_desperate;
-extern bool vault_on_level;
-
-/*
- * Anti-Summon
- */
-extern int  borg_t_antisummon;
-extern bool borg_as_position;
-extern bool borg_digging;
-extern bool my_need_alter;
-extern bool my_no_alter;
-extern bool my_need_redraw;
-
-/*
- * Current danger thresh-hold
- */
-extern int16_t avoidance;
 
 /*
  * Search grids

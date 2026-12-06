@@ -14,9 +14,7 @@
  *    This software may be copied and distributed for educational, research,
  *    and not for profit purposes provided that this copyright and statement
  *    are included in all such copies.  Other copyrights may also apply.
- */
-
-/**
+ *
  * The basic structure of the parser is as follows: there is a table of hooks
  * which are run when a directive matching their format is encountered. When the
  * hook is called, all the arguments it declares in its format have been parsed
@@ -63,6 +61,8 @@ extern unsigned int parser_getuint(struct parser *p, const char *name);
 extern struct random parser_getrand(struct parser *p, const char *name);
 extern wchar_t parser_getchar(struct parser *p, const char *name);
 extern int parser_getstate(struct parser *p, struct parser_state *s);
-extern void parser_setstate(struct parser *p, unsigned int col, const char *msg);
+extern void parser_setstate(struct parser *p, enum parser_error ecode,
+		unsigned int line, unsigned int col, const char *msg);
+extern int get_parser_error_limit(void);
 
 #endif /* !PARSER_H */

@@ -30,6 +30,7 @@
 #include "borg-item-analyze.h"
 #include "borg-item-val.h"
 #include "borg-magic.h"
+#include "borg-think-dungeon-util.h"
 #include "borg-trait.h"
 #include "borg.h"
 
@@ -44,18 +45,18 @@
  */
 bool borg_quaff_crit(bool no_check)
 {
-    static int16_t when_last_quaff = 0;
+    static borg_time when_last_quaff = 0;
 
     if (no_check) {
         if (borg_quaff_potion(sv_potion_cure_critical)) {
-            when_last_quaff = borg_t;
+            when_last_quaff = borg.time.now;
             return true;
         }
         return false;
     }
 
     /* Avoid drinking CCW twice in a row */
-    if (when_last_quaff > (borg_t - 4) && when_last_quaff <= borg_t
+    if (borg_timer(when_last_quaff) > 4 && borg_timer(when_last_quaff) > 0
         && (randint1(100) < 75))
         return false;
 
@@ -64,10 +65,23 @@ bool borg_quaff_crit(bool no_check)
         return false;
 
     if (borg_quaff_potion(sv_potion_cure_critical)) {
-        when_last_quaff = borg_t;
+        when_last_quaff = borg.time.now;
         return true;
     }
     return false;
+}
+
+/*
+ * do an action without repeats (just one time)
+ */
+static void borg_no_repeat_action(char key)
+{
+    borg_keypress('0');
+    borg_keypress('1');
+    borg_keypress(KC_ENTER);
+
+    /* Perform the action */
+    borg_keypress(key);
 }
 
 /*
@@ -487,7 +501,7 @@ bool borg_zap_rod(int sval)
     borg_note(format("# Zapping %s.", borg_items[i].desc));
 
     /* Perform the action */
-    borg_keypress('z');
+    borg_no_repeat_action('z');
     borg_keypress(all_letters_nohjkl[i]);
 
     /* Success */
@@ -516,7 +530,7 @@ bool borg_use_staff(int sval)
     borg_note(format("# Using %s.", borg_items[i].desc));
 
     /* Perform the action */
-    borg_keypress('u');
+    borg_no_repeat_action('u');
     borg_keypress(all_letters_nohjkl[i]);
 
     /* Success */
@@ -558,7 +572,7 @@ bool borg_use_unknown(void)
     borg_note(format("# Using unknown Staff %s.", borg_items[n].desc));
 
     /* Perform the action */
-    borg_keypress('u');
+    borg_no_repeat_action('u');
     borg_keypress(all_letters_nohjkl[n]);
 
     /* In case it is ID staff, ESCAPE out. */
@@ -623,7 +637,7 @@ bool borg_use_staff_fail(int sval)
     borg_note(format("# Using %s.", borg_items[i].desc));
 
     /* Perform the action */
-    borg_keypress('u');
+    borg_no_repeat_action('u');
     borg_keypress(all_letters_nohjkl[i]);
 
     /* Success */
@@ -711,7 +725,7 @@ bool borg_aim_wand(int sval)
     borg_note(format("# Aiming %s.", borg_items[i].desc));
 
     /* Perform the action */
-    borg_keypress('a');
+    borg_no_repeat_action('a');
     borg_keypress(all_letters_nohjkl[i]);
 
     /* Success */
@@ -807,7 +821,7 @@ bool borg_activate_ring(int ring_sval)
         borg_note(format("# Activating ring %s.", item->desc));
 
         /* Perform the action */
-        borg_keypress('A');
+        borg_no_repeat_action('A');
         borg_keypress(all_letters_nohjkl[i - INVEN_WIELD]);
 
         /* Success */
@@ -915,7 +929,7 @@ bool borg_activate_dragon(int drag_sval)
     borg_note(format("# Activating dragon scale %s.", item->desc));
 
     /* Perform the action */
-    borg_keypress('A');
+    borg_no_repeat_action('A');
     borg_keypress(all_letters_nohjkl[INVEN_BODY - INVEN_WIELD]);
 
     /* Success */
@@ -952,7 +966,7 @@ bool borg_activate_item(int activation)
         borg_note(format("# Activating item %s.", item->desc));
 
         /* Perform the action */
-        borg_keypress('A');
+        borg_no_repeat_action('A');
         borg_keypress(all_letters_nohjkl[i - INVEN_WIELD]);
 
         /* Success */

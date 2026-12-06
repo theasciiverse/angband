@@ -106,8 +106,12 @@ enum
 - (void)setRestorable:(BOOL)flag;
 @end
 
-/** Delay handling of pre-emptive "quit" event */
-static BOOL quit_when_ready = NO;
+/**
+ * Remember that we are quitting so that when a window closes, it is treated
+ * as a result of quitting rather than something that has to be remembered
+ * in the preferences.
+ */
+static int quitting = 0;
 
 /** Set to indicate the game is over and we can quit without delay */
 static BOOL game_is_finished = NO;
@@ -117,6 +121,12 @@ static int frames_per_second;
 
 /** Force a new game or not? */
 static bool new_game = false;
+
+/**
+ * When an input flush is requested, ignore repeats of a key pressed before the
+ * flush.
+ */
+static BOOL ignore_repeated_key = NO;
 
 @class AngbandView;
 
@@ -2084,7 +2094,7 @@ static BOOL initialized = NO;
 
 - (void)requestRedraw
 {
-    if (! self->terminal) return;
+    if (!self->terminal || !self->terminal->mapped_flag) return;
     
     term *old = Term;
     
@@ -2093,9 +2103,6 @@ static BOOL initialized = NO;
     
     /* Redraw the contents */
     Term_redraw();
-    
-    /* Flush the output */
-    Term_fresh();
     
     /* Restore the old term */
     Term_activate(old);
@@ -3790,7 +3797,7 @@ static int compare_nsrect_yorigin_greater(const void *ap, const void *bp)
      * If closing only because the application is terminating, don't update
      * the visible state for when the application is relaunched.
      */
-    if (! quit_when_ready) {
+    if (!quitting) {
 	[self saveWindowVisibleToDefaults: NO];
     }
 }
@@ -4222,12 +4229,6 @@ static void Term_init_cocoa(term *t)
 	if (autosaveName) [window setFrameAutosaveName:autosaveName];
 
 	/*
-	 * Tell it about its term. Do this after we've sized it so that the
-	 * sizing doesn't trigger redrawing and such.
-	 */
-	[context setTerm:t];
-
-	/*
 	 * Only order front if it's the first term. Other terms will be ordered
 	 * front from AngbandUpdateWindowVisibility(). This is to work around a
 	 * problem where Angband aggressively tells us to initialize terms that
@@ -4238,8 +4239,11 @@ static void Term_init_cocoa(term *t)
 
 	NSEnableScreenUpdates();
 
-	/* Set "mapped" flag */
-	t->mapped_flag = true;
+	/*
+	 * Tell it about its term. Do this after we've sized it so that the
+	 * sizing doesn't trigger redrawing and such.
+	 */
+	[context setTerm:t];
     }
 }
 
@@ -4505,7 +4509,7 @@ static errr Term_xtra_cocoa(int n, int v)
         case TERM_XTRA_FLUSH:
 	    /* Flush all events */
 	    while (check_events(CHECK_EVENTS_DRAIN)) /* loop */;
-
+	    ignore_repeated_key = YES;
 	    break;
 
 	    /* Change the "soft level" */
@@ -4542,8 +4546,8 @@ static errr Term_xtra_cocoa(int n, int v)
 				       inMode:NSDefaultRunLoopMode
 				       dequeue:YES];
 			if (event) send_event(event);
-		    } while (event);
-		} while ([date timeIntervalSinceNow] >= 0);
+		    } while (event && !quitting);
+		} while ([date timeIntervalSinceNow] >= 0 && !quitting);
 	    }
 	    break;
 
@@ -4954,33 +4958,20 @@ static void wakeup_event_loop(void)
 }
 
 
-/**
- * Handle quit_when_ready, by Peter Ammon,
- * slightly modified to check inkey_flag.
- */
-static void quit_calmly(void)
+static bool cocoa_deny_disconnect(void)
 {
-    /* Quit immediately if game's not started */
-    if (!game_in_progress || !character_generated) quit(NULL);
+    NSAlert *alert = [[NSAlert alloc] init];
 
-    /* Save the game and Quit (if it's safe) */
-    if (inkey_flag)
-    {
-        /* Forget messages and term */
-        msg_flag = false;
-        Term->mapped_flag = false;
-
-        /* Save the game */
-        record_current_savefile();
-        close_game(true);
-
-        /* Quit */
-        quit(NULL);
+    alert.messageText = @"Confirm Quitting";
+    alert.informativeText = @"Saving failed.  Really quit?";
+    [alert addButtonWithTitle:@"No"];
+    [alert addButtonWithTitle:@"Yes"];
+    if ([alert runModal] != NSAlertSecondButtonReturn) {
+        quitting = 0;
+        return true;
     }
-
-    /* Wait until inkey_flag is set */
+    return false;
 }
-
 
 
 /**
@@ -5096,6 +5087,13 @@ static BOOL send_event(NSEvent *event)
             {
                 [NSApp sendEvent:event];
                 break;
+            }
+
+            if (ignore_repeated_key) {
+                if ([event isARepeat]) {
+                    break;
+                }
+                ignore_repeated_key = NO;
             }
 
             /* Extract some modifiers */
@@ -5239,31 +5237,23 @@ static BOOL check_events(int wait)
     BOOL result = YES;
 
     @autoreleasepool {
-	/* Handles the quit_when_ready flag */
-	if (quit_when_ready) quit_calmly();
-
-	NSDate* endDate;
-	if (wait == CHECK_EVENTS_WAIT) endDate = [NSDate distantFuture];
-	else endDate = [NSDate distantPast];
-
+	NSDate* endDate = (wait == CHECK_EVENTS_WAIT)
+            ? [NSDate distantFuture] : [NSDate distantPast];
 	NSEvent* event;
+
 	for (;;) {
-	    if (quit_when_ready)
-	    {
-		/* send escape events until we quit */
-		Term_keypress(0x1B, 0);
+	    event = [NSApp nextEventMatchingMask:-1 untilDate:endDate
+			       inMode:NSDefaultRunLoopMode dequeue:YES];
+	    if (!event) {
 		result = NO;
 		break;
 	    }
-	    else {
-		event = [NSApp nextEventMatchingMask:-1 untilDate:endDate
-			       inMode:NSDefaultRunLoopMode dequeue:YES];
-
-		if (! event) {
-		    result = NO;
-		    break;
-		}
-		if (send_event(event)) break;
+	    if (send_event(event)) {
+		break;
+	    }
+	    if (quitting) {
+		result = NO;
+		break;
 	    }
 	}
     }
@@ -5854,6 +5844,12 @@ static void cocoa_reinit(void)
 	/* Hook into file saving dialogue routine */
 	get_file = cocoa_get_file;
 
+	/*
+	 * Allow for player intervention if saving the game fails while the
+	 * UI is disconnecting from the game.
+	 */
+	disconnect_denier_hook = cocoa_deny_disconnect;
+
 	/* Initialize file paths */
 	prepare_paths_and_directories();
 
@@ -6262,33 +6258,22 @@ static void cocoa_reinit(void)
 
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender
 {
+    quitting = 1;
     if (!player->upkeep->playing || game_is_finished)
     {
-        quit_when_ready = YES;
         return NSTerminateNow;
     }
-    else if (! inkey_flag)
-    {
-        /* For compatibility with other ports, do not quit in this case */
-        return NSTerminateCancel;
-    }
-    else
-    {
-        /* Stop playing */
-        player->upkeep->playing = false;
-
-        /*
-         * Post an escape event so that we can return from our get-key-event
-         * function
-         */
-        wakeup_event_loop();
-        quit_when_ready = YES;
-        /*
-         * Must return Cancel, not Later, because we need to get out of the
-         * run loop and back to Angband's loop
-         */
-        return NSTerminateCancel;
-    }
+    terms_disconnecting = 1;
+    /*
+     * Post an escape event so that we can return from our get-key-event
+     * function
+     */
+    wakeup_event_loop();
+    /*
+     * Must return Cancel, not Later, because we need to get out of the
+     * run loop and back to Angband's loop
+     */
+    return NSTerminateCancel;
 }
 
 /**

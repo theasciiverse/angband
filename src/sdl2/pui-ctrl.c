@@ -19,9 +19,11 @@
 
 #include "pui-ctrl.h"
 #include "pui-dlg.h"
+#include "pui-foc.h"
 #include "pui-misc.h"
 
 
+static const char *get_image_type_name(const struct sdlpui_control *c);
 static void render_image(struct sdlpui_control *c, struct sdlpui_dialog *d,
 		struct sdlpui_window *w, SDL_Renderer *r);
 static void resize_image(struct sdlpui_control *c, struct sdlpui_dialog *d,
@@ -31,6 +33,8 @@ static void query_image_natural_size(struct sdlpui_control *c,
 		int *width, int *height);
 static void cleanup_image(struct sdlpui_control *c);
 
+static const char *get_label_type_name(const struct sdlpui_control *c);
+static const char *get_label_caption(const struct sdlpui_control *c);
 static void change_label_caption(struct sdlpui_control *c,
 		struct sdlpui_dialog *d, struct sdlpui_window *w,
 		const char *new_caption);
@@ -43,6 +47,8 @@ static void query_label_natural_size(struct sdlpui_control *c,
 		int *width, int *height);
 static void cleanup_label(struct sdlpui_control *c);
 
+static const char *get_pb_type_name(const struct sdlpui_control *c);
+static const char *get_pb_caption(const struct sdlpui_control *c);
 static void change_pb_caption(struct sdlpui_control *c,
 		struct sdlpui_dialog *d, struct sdlpui_window *w,
 		const char *new_caption);
@@ -51,66 +57,55 @@ static void render_pb(struct sdlpui_control *c, struct sdlpui_dialog *d,
 static void respond_default_pb(struct sdlpui_control *c,
 		struct sdlpui_dialog *d, struct sdlpui_window *w,
 		enum sdlpui_action_hint hint);
-static void gain_key_pb(struct sdlpui_control *c, struct sdlpui_dialog *d,
-		struct sdlpui_window *w, int comp_ind);
-static void lose_key_pb(struct sdlpui_control *c, struct sdlpui_dialog *d,
-		struct sdlpui_window *w, struct sdlpui_control *new_c,
-		struct sdlpui_dialog *new_d);
-static void gain_mouse_pb(struct sdlpui_control *c, struct sdlpui_dialog *d,
-		struct sdlpui_window *w, int comp_ind);
-static void lose_mouse_pb(struct sdlpui_control *c, struct sdlpui_dialog *d,
-		struct sdlpui_window *w, struct sdlpui_control *new_c,
-		struct sdlpui_dialog *new_d);
-static void arm_pb(struct sdlpui_control *c, struct sdlpui_dialog *d,
-		struct sdlpui_window *w, enum sdlpui_action_hint hint);
-static void disarm_pb(struct sdlpui_control *c, struct sdlpui_dialog *d,
-		struct sdlpui_window *w, enum sdlpui_action_hint hint);
-static int get_pb_interactable_component(struct sdlpui_control *c, bool first);
+static int get_pb_interactable_component(struct sdlpui_control *c,
+		SDL_bool first);
 static void resize_pb(struct sdlpui_control *c, struct sdlpui_dialog *d,
 		struct sdlpui_window *w, int width, int height);
 static void query_pb_natural_size(struct sdlpui_control *c,
 		struct sdlpui_dialog *d, struct sdlpui_window *w,
 		int *width, int *height);
-static bool is_pb_disabled(const struct sdlpui_control *c);
-static bool set_pb_disabled(struct sdlpui_control *c, struct sdlpui_dialog *d,
-		struct sdlpui_window *w, bool disabled);
+static SDL_bool is_pb_disabled(const struct sdlpui_control *c);
+static SDL_bool set_pb_disabled(struct sdlpui_control *c,
+		struct sdlpui_dialog *d, struct sdlpui_window *w,
+		SDL_bool disabled);
 static int get_pb_tag(const struct sdlpui_control *c);
 static int set_pb_tag(struct sdlpui_control *c, int new_tag);
 static void cleanup_pb(struct sdlpui_control *c);
 
-static bool handle_mb_mousemove(struct sdlpui_control *c,
+static SDL_bool handle_mb_mousemove(struct sdlpui_control *c,
 		struct sdlpui_dialog *d, struct sdlpui_window *w,
 		const struct SDL_MouseMotionEvent *e);
-static bool handle_mb_mousewheel(struct sdlpui_control *c,
+static SDL_bool handle_mb_mousewheel(struct sdlpui_control *c,
 		struct sdlpui_dialog *d, struct sdlpui_window *w,
 		const struct SDL_MouseWheelEvent *e);
+static const char *get_mb_type_name(const struct sdlpui_control *c);
+static const char *get_mb_caption(const struct sdlpui_control *c);
 static void change_mb_caption(struct sdlpui_control *c,
 		struct sdlpui_dialog *d, struct sdlpui_window *w,
 		const char *new_caption);
+static int get_mb_values(const struct sdlpui_control *c,
+		const struct sdlpui_dialog *d, const struct sdlpui_window *w,
+		va_list vp);
+static SDL_bool set_mb_values(struct sdlpui_control *c, struct sdlpui_dialog *d,
+		struct sdlpui_window *w, SDL_bool notify,
+		enum sdlpui_action_hint hint, va_list vp);
 static void render_mb(struct sdlpui_control *c,
 		struct sdlpui_dialog *d, struct sdlpui_window *w,
 		SDL_Renderer *r);
 static void respond_default_mb(struct sdlpui_control *c,
 		struct sdlpui_dialog *d, struct sdlpui_window *w,
 		enum sdlpui_action_hint hint);
-static void gain_key_mb(struct sdlpui_control *c, struct sdlpui_dialog *d,
-		struct sdlpui_window *w, int comp_ind);
-static void lose_key_mb(struct sdlpui_control *c, struct sdlpui_dialog *d,
-		struct sdlpui_window *w, struct sdlpui_control *new_c,
-		struct sdlpui_dialog *new_d);
-static void gain_mouse_mb(struct sdlpui_control *c, struct sdlpui_dialog *d,
-		struct sdlpui_window *w, int comp_ind);
-static void lose_mouse_mb(struct sdlpui_control *c, struct sdlpui_dialog *d,
-		struct sdlpui_window *w, struct sdlpui_control *new_c,
-		struct sdlpui_dialog *new_d);
+static void gain_focus_mb(struct sdlpui_control *c, struct sdlpui_dialog *d,
+		struct sdlpui_window *w, enum sdlpui_action_hint ah,
+		int comp_ind);
+static void lose_focus_mb(struct sdlpui_control *c, struct sdlpui_dialog *d,
+		struct sdlpui_window *w, enum sdlpui_action_hint ah,
+		struct sdlpui_control *new_c, struct sdlpui_dialog *new_d);
 static void lose_child_mb(struct sdlpui_control *c,
 		struct sdlpui_dialog *child);
-static void arm_mb(struct sdlpui_control *c, struct sdlpui_dialog *d,
-		struct sdlpui_window *w, enum sdlpui_action_hint hint);
-static void disarm_mb(struct sdlpui_control *c, struct sdlpui_dialog *d,
-		struct sdlpui_window *w, enum sdlpui_action_hint hint);
-static int get_mb_interactable_component(struct sdlpui_control *c, bool first);
-static bool step_within_mb(struct sdlpui_control *c, bool forward);
+static int get_mb_interactable_component(struct sdlpui_control *c,
+		SDL_bool first);
+static int step_within_mb(struct sdlpui_control *c, SDL_bool forward);
 static int get_mb_interactable_component_at(struct sdlpui_control *c, Sint32 x,
 		Sint32 y);
 static void resize_mb(struct sdlpui_control *c, struct sdlpui_dialog *d,
@@ -118,9 +113,10 @@ static void resize_mb(struct sdlpui_control *c, struct sdlpui_dialog *d,
 static void query_mb_natural_size(struct sdlpui_control *c,
 		struct sdlpui_dialog *d, struct sdlpui_window *w,
 		int *width, int *height);
-static bool is_mb_disabled(const struct sdlpui_control *c);
-static bool set_mb_disabled(struct sdlpui_control *c, struct sdlpui_dialog *d,
-		struct sdlpui_window *w, bool disabled);
+static SDL_bool is_mb_disabled(const struct sdlpui_control *c);
+static SDL_bool set_mb_disabled(struct sdlpui_control *c,
+		struct sdlpui_dialog *d, struct sdlpui_window *w,
+		SDL_bool disabled);
 static int get_mb_tag(const struct sdlpui_control *c);
 static int set_mb_tag(struct sdlpui_control *c, int new_tag);
 static void cleanup_mb(struct sdlpui_control *c);
@@ -138,12 +134,12 @@ static const struct sdlpui_control_funcs image_funcs = {
 	NULL,
 	NULL,
 	NULL,
+	get_image_type_name,
+	NULL,
+	NULL,
+	NULL,
 	NULL,
 	render_image,
-	NULL,
-	NULL,
-	NULL,
-	NULL,
 	NULL,
 	NULL,
 	NULL,
@@ -168,12 +164,12 @@ static const struct sdlpui_control_funcs label_funcs = {
 	NULL,
 	NULL,
 	NULL,
+	get_label_type_name,
+	get_label_caption,
 	change_label_caption,
+	NULL,
+	NULL,
 	render_label,
-	NULL,
-	NULL,
-	NULL,
-	NULL,
 	NULL,
 	NULL,
 	NULL,
@@ -191,23 +187,23 @@ static const struct sdlpui_control_funcs label_funcs = {
 };
 
 /** Function table for sdlpui_push_button */
-const struct sdlpui_control_funcs push_button_funcs = {
+static const struct sdlpui_control_funcs push_button_funcs = {
 	sdlpui_control_handle_key,
 	NULL,
 	NULL,
 	sdlpui_control_handle_mouseclick,
 	sdlpui_control_handle_mousemove,
 	NULL,
+	get_pb_type_name,
+	get_pb_caption,
 	change_pb_caption,
+	NULL,
+	NULL,
 	render_pb,
 	respond_default_pb,
-	gain_key_pb,
-	lose_key_pb,
-	gain_mouse_pb,
-	lose_mouse_pb,
 	NULL,
-	arm_pb,
-	disarm_pb,
+	NULL,
+	NULL,
 	get_pb_interactable_component,
 	NULL,
 	NULL,
@@ -228,16 +224,16 @@ static const struct sdlpui_control_funcs menu_button_funcs = {
 	sdlpui_control_handle_mouseclick,
 	handle_mb_mousemove,
 	handle_mb_mousewheel,
+	get_mb_type_name,
+	get_mb_caption,
 	change_mb_caption,
+	get_mb_values,
+	set_mb_values,
 	render_mb,
 	respond_default_mb,
-	gain_key_mb,
-	lose_key_mb,
-	gain_mouse_mb,
-	lose_mouse_mb,
+	gain_focus_mb,
+	lose_focus_mb,
 	lose_child_mb,
-	arm_mb,
-	disarm_mb,
 	get_mb_interactable_component,
 	step_within_mb,
 	get_mb_interactable_component_at,
@@ -251,6 +247,12 @@ static const struct sdlpui_control_funcs menu_button_funcs = {
 };
 
 
+static const char *get_image_type_name(const struct sdlpui_control *c)
+{
+	return "image";
+}
+
+
 static void render_image(struct sdlpui_control *c, struct sdlpui_dialog *d,
 		struct sdlpui_window *w, SDL_Renderer *r)
 {
@@ -258,8 +260,8 @@ static void render_image(struct sdlpui_control *c, struct sdlpui_dialog *d,
 
 	SDL_assert(c->type_code == SDLPUI_CTRL_IMAGE && c->priv);
 	ip = c->priv;
-	SDLPUI_RENDER_TRACER("image", c, "(none)", c->rect, ip->image_rect,
-		d->texture);
+	SDLPUI_RENDER_TRACER((*c->ftb->get_type_name)(c), c, "(none)",
+		c->rect, ip->image_rect, d->texture);
 
 	if (ip->image_rect.w > 0 && ip->image_rect.h > 0) {
 		SDL_Rect dst_r = ip->image_rect;
@@ -389,8 +391,27 @@ static void cleanup_image(struct sdlpui_control *c)
 
 	SDL_assert(c->type_code == SDLPUI_CTRL_IMAGE && c->priv);
 	ip = c->priv;
+	c->ftb = NULL;
+	c->priv = NULL;
+	c->type_code = 0;
 	SDL_DestroyTexture(ip->image);
 	SDL_free(ip);
+}
+
+
+static const char *get_label_type_name(const struct sdlpui_control *c)
+{
+	return "label";
+}
+
+
+static const char *get_label_caption(const struct sdlpui_control *c)
+{
+	struct sdlpui_label *lp;
+
+	SDL_assert(c->type_code == SDLPUI_CTRL_LABEL && c->priv);
+	lp = c->priv;
+	return lp->caption;
 }
 
 
@@ -398,15 +419,20 @@ static void change_label_caption(struct sdlpui_control *c,
 		struct sdlpui_dialog *d, struct sdlpui_window *w,
 		const char *new_caption)
 {
+	char *caption_copy = SDL_strdup(new_caption);
 	struct sdlpui_label *lp;
 
+	if (!caption_copy) {
+		SDL_LogCritical(SDL_LOG_CATEGORY_APPLICATION,
+			"could not allocate caption in change_label_caption()");
+		sdlpui_force_quit();
+	}
 	SDL_assert(c->type_code == SDLPUI_CTRL_LABEL && c->priv);
 	lp = c->priv;
 	SDL_free(lp->caption);
-	lp->caption = SDL_strdup(new_caption);
+	lp->caption = caption_copy;
 	resize_label(c, d, w, c->rect.w, c->rect.h);
-	d->dirty = true;
-	sdlpui_signal_redraw(w);
+	sdlpui_dialog_mark_for_redraw(d, w);
 }
 
 
@@ -419,8 +445,9 @@ static void render_label(struct sdlpui_control *c, struct sdlpui_dialog *d,
 
 	SDL_assert(c->type_code == SDLPUI_CTRL_LABEL && c->priv);
 	lp = c->priv;
-	SDLPUI_RENDER_TRACER("label", c, lp->caption, c->rect,
-		lp->caption_rect, d->texture);
+	SDLPUI_RENDER_TRACER((*c->ftb->get_type_name)(c), c,
+		(*c->ftb->get_caption)(c), c->rect, lp->caption_rect,
+		d->texture);
 
 	if (lp->caption_rect.w > 0 && lp->caption_rect.h > 0) {
 		SDL_Rect dst_r = lp->caption_rect;
@@ -435,7 +462,8 @@ static void render_label(struct sdlpui_control *c, struct sdlpui_dialog *d,
 			dst_r.x += d->rect.x;
 			dst_r.y += d->rect.y;
 		}
-		sdlpui_render_utf8_line(r, font, fg, &dst_r, lp->caption);
+		sdlpui_render_utf8_line(r, font, fg, &dst_r,
+			(*c->ftb->get_caption)(c));
 	}
 }
 
@@ -450,7 +478,7 @@ static void resize_label(struct sdlpui_control *c, struct sdlpui_dialog *d,
 	SDL_assert(c->type_code == SDLPUI_CTRL_LABEL && c->priv);
 	lp = c->priv;
 
-	sdlpui_get_utf8_metrics(font, lp->caption, &sw, &sh);
+	sdlpui_get_utf8_metrics(font, (*c->ftb->get_caption)(c), &sw, &sh);
 	border = 2 * SDLPUI_DEFAULT_CTRL_BORDER;
 	nw = sw + border;
 	nh = sh + border;
@@ -502,12 +530,8 @@ static void query_label_natural_size(struct sdlpui_control *c,
 		int *width, int *height)
 {
 	TTF_Font *font = sdlpui_get_ttf(w);
-	struct sdlpui_label *lp;
 
-	SDL_assert(c->type_code == SDLPUI_CTRL_LABEL && c->priv);
-	lp = c->priv;
-
-	sdlpui_get_utf8_metrics(font, lp->caption, width, height);
+	sdlpui_get_utf8_metrics(font, (*c->ftb->get_caption)(c), width, height);
 	*width += SDLPUI_DEFAULT_CTRL_BORDER * 2;
 	*height += SDLPUI_DEFAULT_CTRL_BORDER * 2;
 }
@@ -519,8 +543,27 @@ static void cleanup_label(struct sdlpui_control *c)
 
 	SDL_assert(c->type_code == SDLPUI_CTRL_LABEL && c->priv);
 	lp = c->priv;
+	c->ftb = NULL;
+	c->priv = NULL;
+	c->type_code = 0;
 	SDL_free(lp->caption);
 	SDL_free(lp);
+}
+
+
+static const char *get_pb_type_name(const struct sdlpui_control *c)
+{
+	return "push button";
+}
+
+
+static const char *get_pb_caption(const struct sdlpui_control *c)
+{
+	struct sdlpui_label *pbp;
+
+	SDL_assert(c->type_code == SDLPUI_CTRL_PUSH_BUTTON && c->priv);
+	pbp = c->priv;
+	return pbp->caption;
 }
 
 
@@ -528,15 +571,20 @@ static void change_pb_caption(struct sdlpui_control *c,
 		struct sdlpui_dialog *d, struct sdlpui_window *w,
 		const char *new_caption)
 {
+	char *caption_copy = SDL_strdup(new_caption);
 	struct sdlpui_label *pbp;
 
+	if (!caption_copy) {
+		SDL_LogCritical(SDL_LOG_CATEGORY_APPLICATION,
+			"could not allocate caption in change_pb_caption()");
+		sdlpui_force_quit();
+	}
 	SDL_assert(c->type_code == SDLPUI_CTRL_PUSH_BUTTON && c->priv);
 	pbp = c->priv;
 	SDL_free(pbp->caption);
-	pbp->caption = SDL_strdup(new_caption);
+	pbp->caption = caption_copy;
 	resize_pb(c, d, w, c->rect.w, c->rect.h);
-	d->dirty = true;
-	sdlpui_signal_redraw(w);
+	sdlpui_dialog_mark_for_redraw(d, w);
 }
 
 
@@ -548,17 +596,16 @@ static void render_pb(struct sdlpui_control *c, struct sdlpui_dialog *d,
 		SDLPUI_COLOR_COUNTERSINK);
 	TTF_Font *font = sdlpui_get_ttf(w);
 	struct sdlpui_push_button *pbp;
+	struct sdlpui_control_feedback cf;
 	SDL_Rect dst_r;
 
 	SDL_assert(c->type_code == SDLPUI_CTRL_PUSH_BUTTON && c->priv);
 	pbp = c->priv;
-	SDLPUI_RENDER_TRACER("push button", c, pbp->caption, c->rect,
-		pbp->caption_rect, d->texture);
+	SDLPUI_RENDER_TRACER((*c->ftb->get_type_name)(c), c,
+		(*c->ftb->get_caption)(c), c->rect, pbp->caption_rect,
+		d->texture);
 
-	/*
-	 * Always draw a border.  There's one pixel between these to leave
-	 * space for indicating whether it's armed or not.
-	 */
+	/* Always draw a border. */
 	SDL_SetRenderDrawColor(r, countersink_color->r, countersink_color->g,
 		countersink_color->b, countersink_color->a);
 	dst_r = c->rect;
@@ -570,42 +617,54 @@ static void render_pb(struct sdlpui_control *c, struct sdlpui_dialog *d,
 		dst_r.y += d->rect.y;
 	}
 	SDL_RenderDrawRect(r, &dst_r);
-	dst_r.x += 2;
-	dst_r.y += 2;
-	dst_r.w -= 4;
-	dst_r.h -= 4;
-	SDL_SetRenderDrawColor(r, fg->r, fg->g, fg->b, fg->a);
-	SDL_RenderDrawRect(r, &dst_r);
+	++dst_r.x;
+	++dst_r.y;
+	dst_r.w -= 2;
+	dst_r.h -= 2;
 
-	if (pbp->has_key || pbp->has_mouse) {
+	sdlpui_begin_focus_transaction();
+	if (sdlpui_query_feedback(c, &cf)) {
 		/* Strengthen the inner border to signal that it has focus. */
-		++dst_r.x;
-		++dst_r.y;
-		dst_r.w -= 2;
-		dst_r.h -= 2;
-		SDL_RenderDrawRect(r, &dst_r);
-	}
+		const SDL_Color *fc;
+		SDL_bool is_fg;
 
-	if (!pbp->armed) {
-		/*
-		 * Button is not depressed.  Highlight left and top edges
-		 * as if there's lighting from the upper left since it
-		 * protrudes above the surface.
-		 */
-		SDL_Point points[3];
-
-		points[0].x = c->rect.x + 1;
-		points[0].y = c->rect.y + c->rect.h - 2;
-		if (!d->texture) {
-			points[0].x += d->rect.x;
-			points[0].y += d->rect.y;
+		sdlpui_end_focus_transaction();
+		if (cf.mf_mouse == SDLPUI_FEEDBACK_UNAVAIL
+				|| cf.mf_key == SDLPUI_FEEDBACK_UNAVAIL
+				|| (cf.mf_mouse == SDLPUI_FEEDBACK_NONE
+				&& cf.cf_mouse == SDLPUI_FEEDBACK_UNAVAIL)
+				|| (cf.mf_key == SDLPUI_FEEDBACK_NONE
+				&& cf.cf_key == SDLPUI_FEEDBACK_UNAVAIL)) {
+			fc = sdlpui_get_color(w, SDLPUI_COLOR_ACTION_UNAVAIL);
+			is_fg = SDL_FALSE;
+		} else if (cf.mf_mouse == SDLPUI_FEEDBACK_ACTION
+				|| cf.mf_key == SDLPUI_FEEDBACK_ACTION
+				|| (cf.mf_mouse == SDLPUI_FEEDBACK_NONE
+				&& cf.cf_mouse == SDLPUI_FEEDBACK_ACTION)
+				|| (cf.mf_key == SDLPUI_FEEDBACK_NONE
+				&& cf.cf_key == SDLPUI_FEEDBACK_ACTION)) {
+			fc = sdlpui_get_color(w, SDLPUI_COLOR_ACTION_FEEDBACK);
+			is_fg = SDL_FALSE;
+		} else {
+			fc = fg;
+			is_fg = SDL_TRUE;
 		}
-		points[1].x = points[0].x;
-		points[1].y = points[0].y - c->rect.h + 3;
-		points[2].x = points[0].x + c->rect.w - 3;
-		points[2].y = points[1].y;
-		SDL_RenderDrawLines(r, points, 3);
+
+		SDL_SetRenderDrawColor(r, fc->r, fc->g, fc->b, fc->a);
+		SDL_RenderDrawRect(r, &dst_r);
+		if (!is_fg) {
+			SDL_SetRenderDrawColor(r, fg->r, fg->g, fg->b, fg->a);
+		}
+	} else {
+		sdlpui_end_focus_transaction();
+		SDL_SetRenderDrawColor(r, fg->r, fg->g, fg->b, fg->a);
 	}
+	/* Draw the inner border */
+	++dst_r.x;
+	++dst_r.y;
+	dst_r.w -= 2;
+	dst_r.h -= 2;
+	SDL_RenderDrawRect(r, &dst_r);
 
 	if (pbp->caption_rect.h > 0 && pbp->caption_rect.w > 0) {
 		dst_r = pbp->caption_rect;
@@ -615,7 +674,8 @@ static void render_pb(struct sdlpui_control *c, struct sdlpui_dialog *d,
 			dst_r.x += d->rect.x;
 			dst_r.y += d->rect.y;
 		}
-		sdlpui_render_utf8_line(r, font, fg, &dst_r, pbp->caption);
+		sdlpui_render_utf8_line(r, font, fg, &dst_r,
+			(*c->ftb->get_caption)(c));
 	}
 
 	if (pbp->disabled) {
@@ -626,10 +686,10 @@ static void render_pb(struct sdlpui_control *c, struct sdlpui_dialog *d,
 			dst_r.x += d->rect.x;
 			dst_r.y += d->rect.y;
 		}
-		dst_r.x += 2;
-		dst_r.y += 2;
-		dst_r.w -= 4;
-		dst_r.h -= 4;
+		++dst_r.x;
+		++dst_r.y;
+		dst_r.w -= 2;
+		dst_r.h -= 2;
 		sdlpui_stipple_rect(r, stipple, &dst_r);
 	}
 }
@@ -644,121 +704,25 @@ static void respond_default_pb(struct sdlpui_control *c,
 	SDL_assert(c->type_code == SDLPUI_CTRL_PUSH_BUTTON && c->priv);
 	pbp = c->priv;
 	if (!pbp->disabled && pbp->callback) {
-		SDLPUI_EVENT_TRACER("push button", c, pbp->caption,
-			"default action invoked");
-		(pbp->callback)(c, d, w);
+		SDLPUI_EVENT_TRACER((*c->ftb->get_type_name)(c), c,
+			(*c->ftb->get_caption)(c), "default action invoked");
+		sdlpui_begin_focus_transaction();
+		sdlpui_trigger_momentary_feedback(hint, SDL_TRUE);
+		sdlpui_end_focus_transaction();
+		sdlpui_dialog_mark_for_redraw(d, w);
+		(pbp->callback)(c, d, w, hint);
 	} else {
-		SDLPUI_EVENT_TRACER("push button", c, pbp->caption,
-			(pbp->disabled) ?
-				((pbp->callback) ? "default action suppressed; disable yes, callback available" : "default action suppressed; disable yes, callback unavailable") :
-				((pbp->callback) ? "default action suppressed; disable no, callback available" : "default action suppressed; disable no, callback unavailable"));
+		SDLPUI_EVENT_TRACER((*c->ftb->get_type_name)(c), c,
+			(*c->ftb->get_caption)(c),
+			(pbp->disabled)
+			? ((pbp->callback) ? "default action suppressed; disable yes, callback available" : "default action suppressed; disable yes, callback unavailable")
+			: ((pbp->callback) ? "default action suppressed; disable no, callback available" : "default action suppressed; disable no, callback unavailable"));
 	}
 }
 
 
-static void gain_key_pb(struct sdlpui_control *c, struct sdlpui_dialog *d,
-		struct sdlpui_window *w, int comp_ind)
-{
-	struct sdlpui_push_button *pbp;
-
-	SDL_assert(comp_ind == 0 || comp_ind == -1);
-	SDL_assert(c->type_code == SDLPUI_CTRL_PUSH_BUTTON && c->priv);
-	pbp = c->priv;
-	if (!pbp->has_key) {
-		SDLPUI_EVENT_TRACER("push button", c, pbp->caption,
-			"gained key focus");
-		pbp->has_key = true;
-		d->dirty = true;
-		sdlpui_signal_redraw(w);
-	}
-}
-
-
-static void lose_key_pb(struct sdlpui_control *c, struct sdlpui_dialog *d,
-		struct sdlpui_window *w, struct sdlpui_control *new_c,
-		struct sdlpui_dialog *new_d)
-{
-	struct sdlpui_push_button *pbp;
-
-	SDL_assert(c->type_code == SDLPUI_CTRL_PUSH_BUTTON && c->priv);
-	pbp = c->priv;
-	if (pbp->has_key) {
-		SDLPUI_EVENT_TRACER("push button", c, pbp->caption,
-			"lost key focus");
-		pbp->has_key = false;
-		d->dirty = true;
-		sdlpui_signal_redraw(w);
-	}
-}
-
-
-static void gain_mouse_pb(struct sdlpui_control *c, struct sdlpui_dialog *d,
-		struct sdlpui_window *w, int comp_ind)
-{
-	struct sdlpui_push_button *pbp;
-
-	SDL_assert(comp_ind == 0 || comp_ind == -1);
-	SDL_assert(c->type_code == SDLPUI_CTRL_PUSH_BUTTON && c->priv);
-	pbp = c->priv;
-	if (!pbp->has_mouse) {
-		SDLPUI_EVENT_TRACER("push button", c, pbp->caption,
-			"gained mouse focus");
-		pbp->has_mouse = true;
-		d->dirty = true;
-		sdlpui_signal_redraw(w);
-	}
-}
-
-
-static void lose_mouse_pb(struct sdlpui_control *c, struct sdlpui_dialog *d,
-		struct sdlpui_window *w, struct sdlpui_control *new_c,
-		struct sdlpui_dialog *new_d)
-{
-	struct sdlpui_push_button *pbp;
-
-	SDL_assert(c->type_code == SDLPUI_CTRL_PUSH_BUTTON && c->priv);
-	pbp = c->priv;
-	if (pbp->has_mouse) {
-		SDLPUI_EVENT_TRACER("push button", c, pbp->caption,
-			"lost mouse focus");
-		pbp->has_mouse = false;
-		d->dirty = true;
-		sdlpui_signal_redraw(w);
-	}
-}
-
-
-static void arm_pb(struct sdlpui_control *c, struct sdlpui_dialog *d,
-		struct sdlpui_window *w, enum sdlpui_action_hint hint)
-{
-	struct sdlpui_push_button *pbp;
-
-	SDL_assert(c->type_code == SDLPUI_CTRL_PUSH_BUTTON && c->priv);
-	pbp = c->priv;
-	if (!pbp->armed) {
-		pbp->armed = true;
-		d->dirty = true;
-		sdlpui_signal_redraw(w);
-	}
-}
-
-
-static void disarm_pb(struct sdlpui_control *c, struct sdlpui_dialog *d,
-		struct sdlpui_window *w, enum sdlpui_action_hint hint)
-{
-	struct sdlpui_push_button *pbp;
-
-	SDL_assert(c->type_code == SDLPUI_CTRL_PUSH_BUTTON && c->priv);
-	pbp = c->priv;
-	if (pbp->armed) {
-		pbp->armed = false;
-		d->dirty = true;
-		sdlpui_signal_redraw(w);
-	}
-}
-
-
-static int get_pb_interactable_component(struct sdlpui_control *c, bool first)
+static int get_pb_interactable_component(struct sdlpui_control *c,
+		SDL_bool first)
 {
 	struct sdlpui_push_button *pbp;
 
@@ -778,7 +742,7 @@ static void resize_pb(struct sdlpui_control *c, struct sdlpui_dialog *d,
 	SDL_assert(c->type_code == SDLPUI_CTRL_PUSH_BUTTON && c->priv);
 	pbp = c->priv;
 
-	sdlpui_get_utf8_metrics(font, pbp->caption, &sw, &sh);
+	sdlpui_get_utf8_metrics(font, (*c->ftb->get_caption)(c), &sw, &sh);
 	border = 2 * (SDLPUI_DEFAULT_CTRL_BORDER + 2);
 	nw = sw + border;
 	nh = sh + border;
@@ -830,18 +794,14 @@ static void query_pb_natural_size(struct sdlpui_control *c,
 		int *height)
 {
 	TTF_Font *font = sdlpui_get_ttf(w);
-	struct sdlpui_push_button *pbp;
 
-	SDL_assert(c->type_code == SDLPUI_CTRL_PUSH_BUTTON && c->priv);
-	pbp = c->priv;
-
-	sdlpui_get_utf8_metrics(font, pbp->caption, width, height);
+	sdlpui_get_utf8_metrics(font, (*c->ftb->get_caption)(c), width, height);
 	*width += (SDLPUI_DEFAULT_CTRL_BORDER + 2) * 2;
 	*height += (SDLPUI_DEFAULT_CTRL_BORDER + 2) * 2;
 }
 
 
-static bool is_pb_disabled(const struct sdlpui_control *c)
+static SDL_bool is_pb_disabled(const struct sdlpui_control *c)
 {
 	const struct sdlpui_push_button *pbp;
 
@@ -851,19 +811,19 @@ static bool is_pb_disabled(const struct sdlpui_control *c)
 }
 
 
-static bool set_pb_disabled(struct sdlpui_control *c, struct sdlpui_dialog *d,
-		struct sdlpui_window *w, bool disabled)
+static SDL_bool set_pb_disabled(struct sdlpui_control *c,
+		struct sdlpui_dialog *d, struct sdlpui_window *w,
+		SDL_bool disabled)
 {
 	struct sdlpui_push_button *pbp;
-	bool old_value;
+	SDL_bool old_value;
 
 	SDL_assert(c->type_code == SDLPUI_CTRL_PUSH_BUTTON && c->priv);
 	pbp = c->priv;
 	old_value = pbp->disabled;
-	if (old_value != disabled) {
-		pbp->disabled = disabled;
-		d->dirty = true;
-		sdlpui_signal_redraw(w);
+	if (!old_value != !disabled) {
+		pbp->disabled = (disabled) ? SDL_TRUE : SDL_FALSE;
+		sdlpui_dialog_mark_for_redraw(d, w);
 	}
 	return old_value;
 }
@@ -898,6 +858,9 @@ static void cleanup_pb(struct sdlpui_control *c)
 
 	SDL_assert(c->type_code == SDLPUI_CTRL_PUSH_BUTTON && c->priv);
 	pbp = c->priv;
+	c->ftb = NULL;
+	c->priv = NULL;
+	c->type_code = 0;
 	SDL_free(pbp->caption);
 	SDL_free(pbp);
 }
@@ -913,8 +876,8 @@ static void help_mb_popup_submenu(struct sdlpui_control *c,
 	mbp = c->priv;
 	SDL_assert(mbp->subtype_code == SDLPUI_MB_SUBMENU);
 
-	SDLPUI_EVENT_TRACER("menu submenu button", c, mbp->caption,
-		"popping up child menu");
+	SDLPUI_EVENT_TRACER((*c->ftb->get_type_name)(c), c,
+		(*c->ftb->get_caption)(c), "popping up child menu");
 
 	ul_x_win = d->rect.x + c->rect.x;
 	ul_y_win = d->rect.y + c->rect.y;
@@ -938,141 +901,84 @@ static void help_mb_popup_submenu(struct sdlpui_control *c,
 	default:
 		SDL_assert(0);
 	}
+
 	mbp->v.submenu.child = (*mbp->v.submenu.creator)(c, d, w, ul_x_win,
 		ul_y_win);
-
-	SDL_assert(d->ftb->set_child);
-	(*d->ftb->set_child)(d, mbp->v.submenu.child);
+	if (sdlpui_add_child_dialog(d, mbp->v.submenu.child) < 0) {
+		SDL_assert(0);
+	}
 	if (mbp->v.submenu.child->pop_callback) {
 		(*mbp->v.submenu.child->pop_callback)(mbp->v.submenu.child,
-			w, true);
+			w, SDL_TRUE);
 	}
 	sdlpui_dialog_push_to_top(w, mbp->v.submenu.child);
 }
 
 
-static bool handle_mb_mousemove(struct sdlpui_control *c,
+static SDL_bool handle_mb_mousemove(struct sdlpui_control *c,
 		struct sdlpui_dialog *d, struct sdlpui_window *w,
 		const struct SDL_MouseMotionEvent *e)
 {
-	/*
-	 * Ignore moution events while a mouse button is pressed (at least up
-	 * to the point that the mouse leaves the window).
-	 */
-	if (e->state != 0) {
-		return true;
-	}
 	if (sdlpui_is_in_control(c, d, e->x, e->y)) {
 		/*
 		 * ranged_int buttons care whether the mouse is in the left or
 		 * right side of the button.  Otherwise, motion within the
-		 * button doesn't matter.
+		 * button does not matter.
 		 */
 		struct sdlpui_menu_button *mbp;
 
 		SDL_assert(c->type_code == SDLPUI_CTRL_MENU_BUTTON && c->priv);
 		mbp = c->priv;
 		if (mbp->subtype_code == SDLPUI_MB_RANGED_INT) {
-			int old = mbp->has_mouse;
+			sdlpui_begin_focus_transaction();
+			if (!sdlpui_is_focus_locked(
+					SDLPUI_ACTION_HINT_KEY_OR_MOUSE)) {
+				int new_ci, old_ci = sdlpui_control_has_focus(c,
+					SDLPUI_ACTION_HINT_MOUSE);
 
-			if (e->x <= d->rect.x + c->rect.x + c->rect.w / 2) {
-				mbp->has_mouse = (mbp->v.ranged_int.curr
-					> mbp->v.ranged_int.min) ? 1 : 0;
-			} else {
-				mbp->has_mouse = (mbp->v.ranged_int.curr
-					< mbp->v.ranged_int.max) ? 2 : 0;
-			}
-			if (old != mbp->has_mouse) {
-				if (!mbp->has_mouse) {
-#ifndef NDEBUG
-					size_t ecap_sz =
-						SDL_strlen(mbp->caption) + 16;
-					char *ecap = SDL_malloc(ecap_sz);
-
-					(void)SDL_snprintf(ecap, ecap_sz,
-						mbp->caption,
-						mbp->v.ranged_int.curr);
-					SDLPUI_EVENT_TRACER("menu ranged int",
-						c, ecap, "lost mouse focus");
-					SDL_free(ecap);
-#endif
-					d->c_mouse = NULL;
-				} else if (!old) {
-#ifndef NDEBUG
-					size_t ecap_sz =
-						SDL_strlen(mbp->caption) + 16;
-					char *ecap = SDL_malloc(ecap_sz);
-
-					(void)SDL_snprintf(ecap, ecap_sz,
-						mbp->caption,
-						mbp->v.ranged_int.curr);
-					SDLPUI_EVENT_TRACER("menu ranged int",
-						c, ecap, "gained mouse focus");
-					SDL_free(ecap);
-#endif
-					d->c_mouse = c;
+				if (e->x <= d->rect.x + c->rect.x
+						+ c->rect.w / 2) {
+					new_ci = (mbp->v.ranged_int.curr
+						> mbp->v.ranged_int.min)
+						? 1 : 0;
+				} else {
+					new_ci = (mbp->v.ranged_int.curr
+						< mbp->v.ranged_int.max)
+						? 2 : 0;
 				}
-				/* Have keyboard focus follow the mouse. */
-				if (mbp->has_key != mbp->has_mouse) {
-					if (!mbp->has_mouse) {
-#ifndef NDEBUG
-						size_t ecap_sz =
-							SDL_strlen(mbp->caption)
-							+ 16;
-						char *ecap =
-							SDL_malloc(ecap_sz);
-
-						(void)SDL_snprintf(ecap,
-							ecap_sz, mbp->caption,
-							mbp->v.ranged_int.curr);
-						SDLPUI_EVENT_TRACER(
-							"menu ranged int",
-							c, ecap,
-							"lost key focus");
-						SDL_free(ecap);
-#endif
-						d->c_key = NULL;
-					} else if (!mbp->has_key) {
-#ifndef NDEBUG
-						size_t ecap_sz =
-							SDL_strlen(mbp->caption)
-							+ 16;
-						char *ecap =
-							SDL_malloc(ecap_sz);
-
-						(void)SDL_snprintf(ecap,
-							ecap_sz, mbp->caption,
-							mbp->v.ranged_int.curr);
-						SDLPUI_EVENT_TRACER(
-							"menu ranged int",
-							c, ecap,
-							"gained key focus");
-						SDL_free(ecap);
-#endif
-						d->c_key = c;
+				if (old_ci != new_ci) {
+					if (!new_ci) {
+						(void)sdlpui_change_focus(NULL,
+							0, d, w,
+							SDLPUI_ACTION_HINT_MOUSE,
+							SDL_FALSE, SDL_TRUE);
+					} else {
+						(void)sdlpui_change_focus(c,
+							new_ci - 1, d, w,
+							SDLPUI_ACTION_HINT_MOUSE,
+							SDL_FALSE, SDL_TRUE);
 					}
-					mbp->has_key = mbp->has_mouse;
 				}
-				d->dirty = true;
-				sdlpui_signal_redraw(w);
 			}
+			sdlpui_end_focus_transaction();
 		}
-		return true;
+		return SDL_TRUE;
 	}
 	/*
 	 * Otherwise, let the dialog handle the motion to see if it enters
 	 * another control.
 	 */
-	return false;
+	return SDL_FALSE;
 }
 
 
-static bool handle_mb_mousewheel(struct sdlpui_control *c,
+static SDL_bool handle_mb_mousewheel(struct sdlpui_control *c,
 		struct sdlpui_dialog *d, struct sdlpui_window *w,
 		const struct SDL_MouseWheelEvent *e)
 {
 	struct sdlpui_menu_button *mbp;
 	Sint32 change, result;
+	int comp_ind;
 
 	SDL_assert(c->type_code == SDLPUI_CTRL_MENU_BUTTON && c->priv);
 	mbp = c->priv;
@@ -1083,7 +989,15 @@ static bool handle_mb_mousewheel(struct sdlpui_control *c,
 	 * doing anything.
 	 */
 	if (mbp->subtype_code != SDLPUI_MB_RANGED_INT) {
-		return true;
+		return SDL_TRUE;
+	}
+
+	sdlpui_begin_focus_transaction();
+	comp_ind = sdlpui_control_has_focus(c, SDLPUI_ACTION_HINT_MOUSE);
+	sdlpui_end_focus_transaction();
+	if (comp_ind < 1 || comp_ind > 2) {
+		SDL_assert(0);
+		return SDL_TRUE;
 	}
 
 	change = e->y;
@@ -1096,7 +1010,7 @@ static bool handle_mb_mousewheel(struct sdlpui_control *c,
 	 * Also flip if the left side of the control has focus (so the default
 	 * direction of changes is negative).
 	 */
-	if (mbp->has_mouse == 1) {
+	if (comp_ind == 1) {
 		change *= -1;
 	}
 	result = mbp->v.ranged_int.curr + change;
@@ -1106,36 +1020,86 @@ static bool handle_mb_mousewheel(struct sdlpui_control *c,
 		result = mbp->v.ranged_int.max;
 	}
 	if (mbp->v.ranged_int.curr != result) {
-#ifndef NDEBUG
-		size_t ecap_sz = SDL_strlen(mbp->caption) + 16;
-		char *ecap = SDL_malloc(ecap_sz);
-
-		(void)SDL_snprintf(ecap, ecap_sz, mbp->caption,
-			mbp->v.ranged_int.curr);
-		SDLPUI_EVENT_TRACER("menu ranged int", c, ecap,
-			"value changed by mouse wheel");
-		SDL_free(ecap);
-#endif
+		if (mbp->v.ranged_int.expanded_caption) {
+			SDL_free(mbp->v.ranged_int.expanded_caption);
+			mbp->v.ranged_int.expanded_caption = NULL;
+		}
 		mbp->v.ranged_int.old = mbp->v.ranged_int.curr;
 		mbp->v.ranged_int.curr = (int)result;
-		d->dirty = true;
-		sdlpui_signal_redraw(w);
+		SDLPUI_EVENT_TRACER((*c->ftb->get_type_name)(c), c,
+			(*c->ftb->get_caption)(c),
+			"value changed by mouse wheel");
+		sdlpui_dialog_mark_for_redraw(d, w);
 		if (mbp->callback) {
-			(*mbp->callback)(c, d, w);
+			(*mbp->callback)(c, d, w, SDLPUI_ACTION_HINT_MOUSE);
 		}
 	} else {
-#ifndef NDEBUG
-		size_t ecap_sz = SDL_strlen(mbp->caption) + 16;
-		char *ecap = SDL_malloc(ecap_sz);
-
-		(void)SDL_snprintf(ecap, ecap_sz, mbp->caption,
-			mbp->v.ranged_int.curr);
-		SDLPUI_EVENT_TRACER("menu ranged int", c, ecap,
+		SDLPUI_EVENT_TRACER((*c->ftb->get_type_name)(c), c,
+			(*c->ftb->get_caption)(c),
 			"value left as is by mouse wheel");
-		SDL_free(ecap);
-#endif
+		sdlpui_begin_focus_transaction();
+		sdlpui_trigger_momentary_feedback(SDLPUI_ACTION_HINT_MOUSE,
+			SDL_FALSE);
+		sdlpui_end_focus_transaction();
 	}
-	return true;
+	return SDL_TRUE;
+}
+
+
+static const char *get_mb_type_name(const struct sdlpui_control *c)
+{
+	struct sdlpui_menu_button *mbp;
+
+	SDL_assert(c->type_code == SDLPUI_CTRL_MENU_BUTTON && c->priv);
+	mbp = c->priv;
+	switch (mbp->subtype_code) {
+	case SDLPUI_MB_INVALID:
+		return "menu invalid entry";
+
+	case SDLPUI_MB_NONE:
+		return "menu button";
+
+	case SDLPUI_MB_INDICATOR:
+		return "menu indicator";
+
+	case SDLPUI_MB_RANGED_INT:
+		return "menu ranged int";
+
+	case SDLPUI_MB_SUBMENU:
+		return "menu submenu button";
+
+	case SDLPUI_MB_TOGGLE:
+		return "menu toggle";
+
+	default:
+		return "menu unknown entry";
+	}
+}
+
+
+static const char *get_mb_caption(const struct sdlpui_control *c)
+{
+	struct sdlpui_menu_button *mbp;
+
+	SDL_assert(c->type_code == SDLPUI_CTRL_MENU_BUTTON && c->priv);
+	mbp = c->priv;
+	if (mbp->subtype_code != SDLPUI_MB_RANGED_INT) {
+		return mbp->caption;
+	}
+	if (!mbp->v.ranged_int.expanded_caption) {
+		size_t ecap_sz = SDL_strlen(mbp->caption) + 16;
+
+		mbp->v.ranged_int.expanded_caption = SDL_malloc(ecap_sz);
+		if (!mbp->v.ranged_int.expanded_caption) {
+			SDL_LogCritical(SDL_LOG_CATEGORY_APPLICATION,
+				"could not allocate expanded caption in "
+				"get_mb_caption()");
+			sdlpui_force_quit();
+		}
+		(void)SDL_snprintf(mbp->v.ranged_int.expanded_caption,
+			ecap_sz, mbp->caption, mbp->v.ranged_int.curr);
+	}
+	return mbp->v.ranged_int.expanded_caption;
 }
 
 
@@ -1143,15 +1107,152 @@ static void change_mb_caption(struct sdlpui_control *c,
 		struct sdlpui_dialog *d, struct sdlpui_window *w,
 		const char *new_caption)
 {
-	struct sdlpui_label *mbp;
+	char *caption_copy = SDL_strdup(new_caption);
+	struct sdlpui_menu_button *mbp;
 
+	if (!caption_copy) {
+		SDL_LogCritical(SDL_LOG_CATEGORY_APPLICATION,
+			"could not allocate caption in change_mb_caption()");
+		sdlpui_force_quit();
+	}
 	SDL_assert(c->type_code == SDLPUI_CTRL_MENU_BUTTON && c->priv);
 	mbp = c->priv;
 	SDL_free(mbp->caption);
-	mbp->caption = SDL_strdup(new_caption);
+	mbp->caption = caption_copy;
+	if (mbp->subtype_code == SDLPUI_MB_RANGED_INT
+			&& mbp->v.ranged_int.expanded_caption) {
+		SDL_free(mbp->v.ranged_int.expanded_caption);
+		mbp->v.ranged_int.expanded_caption = NULL;
+	}
 	resize_mb(c, d, w, c->rect.w, c->rect.h);
-	d->dirty = true;
-	sdlpui_signal_redraw(w);
+	sdlpui_dialog_mark_for_redraw(d, w);
+}
+
+
+static int get_mb_values(const struct sdlpui_control *c,
+		const struct sdlpui_dialog *d, const struct sdlpui_window *w,
+		va_list vp)
+{
+	const struct sdlpui_menu_button *mbp;
+	struct sdlpui_values vals;
+
+	SDL_assert(c->type_code == SDLPUI_CTRL_MENU_BUTTON && c->priv);
+	mbp = c->priv;
+
+	SDL_zero(vals);
+	if (mbp->subtype_code == SDLPUI_MB_RANGED_INT) {
+		vals.maximum.val = mbp->v.ranged_int.max;
+		vals.maximum.set = 1;
+		vals.minimum.val = mbp->v.ranged_int.min;
+		vals.minimum.set = 1;
+		vals.value.val = mbp->v.ranged_int.curr;
+		vals.value.set = 1;
+	} else if (mbp->subtype_code == SDLPUI_MB_TOGGLE
+			|| mbp->subtype_code == SDLPUI_MB_INDICATOR) {
+		vals.value.val = (mbp->v.toggled) ? 1 : 0;
+		vals.value.set = 1;
+	}
+	return sdlpui_help_get_values(&vals, vp);
+}
+
+
+static SDL_bool set_mb_values(struct sdlpui_control *c, struct sdlpui_dialog *d,
+		struct sdlpui_window *w, SDL_bool notify,
+		enum sdlpui_action_hint hint, va_list vp)
+{
+	struct sdlpui_menu_button *mbp;
+	struct sdlpui_values vals;
+	int limits_changed, value_changed;
+
+	SDL_assert(c->type_code == SDLPUI_CTRL_MENU_BUTTON && c->priv);
+	mbp = c->priv;
+
+	SDL_zero(vals);
+	if (mbp->subtype_code == SDLPUI_MB_RANGED_INT) {
+		vals.maximum.val = mbp->v.ranged_int.max;
+		vals.maximum.set = -1;
+		vals.minimum.val = mbp->v.ranged_int.min;
+		vals.minimum.set = -1;
+		vals.value.val = mbp->v.ranged_int.curr;
+		vals.value.set = -1;
+	} else if (mbp->subtype_code == SDLPUI_MB_TOGGLE
+			|| mbp->subtype_code == SDLPUI_MB_INDICATOR) {
+		vals.value.val = (mbp->v.toggled) ? 1 : 0;
+		vals.value.set = -1;
+	}
+	if (sdlpui_help_set_values(&vals, vp)) {
+		return SDL_TRUE;
+	}
+
+	/* Check that the modifications are correct. */
+	limits_changed = 0;
+	value_changed = 0;
+	if (mbp->subtype_code == SDLPUI_MB_RANGED_INT) {
+		if (vals.maximum.val != mbp->v.ranged_int.max
+				|| vals.minimum.val != mbp->v.ranged_int.min) {
+			if (vals.minimum.val > vals.maximum.val) {
+				return SDL_TRUE;
+			}
+			if (vals.value.set > 0) {
+				if (vals.value.val < vals.minimum.val
+						|| vals.value.val
+						> vals.maximum.val) {
+					return SDL_TRUE;
+				}
+				value_changed = (vals.value.val
+					!= mbp->v.ranged_int.curr);
+			} else {
+				/* Coerce prior value to new range. */
+				if (vals.value.val < vals.minimum.val) {
+					vals.value.val = vals.minimum.val;
+					value_changed = 1;
+				} else if (vals.value.val > vals.maximum.val) {
+					vals.value.val = vals.maximum.val;
+					value_changed = 1;
+				}
+			}
+			limits_changed = 1;
+		} else if (vals.value.val != mbp->v.ranged_int.curr) {
+			if (vals.value.val < vals.minimum.val
+					|| vals.value.val > vals.maximum.val) {
+				return SDL_TRUE;
+			}
+			value_changed = 1;
+		}
+	} else if (mbp->subtype_code == SDLPUI_MB_TOGGLE
+			|| mbp->subtype_code == SDLPUI_MB_INDICATOR) {
+		if (!vals.value.val != !mbp->v.toggled) {
+			value_changed = 1;
+		}
+	}
+
+	/* Apply changes. */
+	if (limits_changed) {
+		SDL_assert(mbp->subtype_code == SDLPUI_MB_RANGED_INT);
+		mbp->v.ranged_int.max = vals.maximum.val;
+		mbp->v.ranged_int.min = vals.minimum.val;
+		resize_mb(c, d, w, c->rect.w, c->rect.h);
+	}
+	if (value_changed) {
+		if (mbp->subtype_code == SDLPUI_MB_RANGED_INT) {
+			mbp->v.ranged_int.old = mbp->v.ranged_int.curr;
+			mbp->v.ranged_int.curr = vals.value.val;
+		} else if (mbp->subtype_code == SDLPUI_MB_TOGGLE
+				|| mbp->subtype_code == SDLPUI_MB_INDICATOR) {
+			mbp->v.toggled =
+				(vals.value.val) ? SDL_TRUE : SDL_FALSE;
+		} else {
+			SDL_assert(0);
+		}
+		if (notify && mbp->callback) {
+			(*mbp->callback)(c, d, w, hint);
+		}
+	}
+	if (limits_changed || value_changed) {
+		sdlpui_dialog_mark_for_redraw(d, w);
+	}
+
+	return SDL_FALSE;
 }
 
 
@@ -1162,14 +1263,271 @@ static void render_mb(struct sdlpui_control *c,
 	const SDL_Color *fg = sdlpui_get_color(w, SDLPUI_COLOR_MENU_FG);
 	TTF_Font *font = sdlpui_get_ttf(w);
 	struct sdlpui_menu_button *mbp;
+	struct sdlpui_control_feedback cf;
 	struct SDL_Rect dst_r;
 
 	SDL_assert(c->type_code == SDLPUI_CTRL_MENU_BUTTON && c->priv);
 	mbp = c->priv;
-	SDLPUI_RENDER_TRACER("menu button", c, mbp->caption, c->rect,
-		mbp->caption_rect, d->texture);
+	SDLPUI_RENDER_TRACER((*c->ftb->get_type_name)(c), c,
+		(*c->ftb->get_caption)(c), c->rect, mbp->caption_rect,
+		d->texture);
 
-	SDL_SetRenderDrawColor(r, fg->r, fg->g, fg->b, fg->a);
+	sdlpui_begin_focus_transaction();
+	if (sdlpui_query_feedback(c, &cf)) {
+		/* Put a border on it to signal that it has focus. */
+		SDL_bool last_fg;
+
+		sdlpui_end_focus_transaction();
+		if (mbp->subtype_code != SDLPUI_MB_RANGED_INT) {
+			const SDL_Color *fc;
+
+			if (cf.mf_mouse == SDLPUI_FEEDBACK_UNAVAIL
+					|| cf.mf_key == SDLPUI_FEEDBACK_UNAVAIL
+					|| (cf.mf_mouse == SDLPUI_FEEDBACK_NONE
+					&& cf.cf_mouse == SDLPUI_FEEDBACK_UNAVAIL)
+					|| (cf.mf_key == SDLPUI_FEEDBACK_NONE
+					&& cf.cf_key == SDLPUI_FEEDBACK_UNAVAIL)) {
+				fc = sdlpui_get_color(w,
+					SDLPUI_COLOR_ACTION_UNAVAIL);
+				last_fg = SDL_FALSE;
+			} else if (cf.mf_mouse == SDLPUI_FEEDBACK_ACTION
+					|| cf.mf_key == SDLPUI_FEEDBACK_ACTION
+					|| (cf.mf_mouse == SDLPUI_FEEDBACK_NONE
+					&& cf.cf_mouse == SDLPUI_FEEDBACK_ACTION)
+					|| (cf.mf_key == SDLPUI_FEEDBACK_NONE
+					&& cf.cf_key == SDLPUI_FEEDBACK_ACTION)) {
+				fc = sdlpui_get_color(w,
+					SDLPUI_COLOR_ACTION_FEEDBACK);
+				last_fg = SDL_FALSE;
+			} else {
+				fc = fg;
+				last_fg = SDL_TRUE;
+			}
+			SDL_SetRenderDrawColor(r, fc->r, fc->g, fc->b, fc->a);
+
+			dst_r = c->rect;
+			if (!d->texture) {
+				/*
+				 * Rendering directly to the window's buffer
+				 * so use its coordinates.
+				 */
+				dst_r.x += d->rect.x;
+				dst_r.y += d->rect.y;
+			}
+			++dst_r.x;
+			++dst_r.y;
+			dst_r.w -= 2;
+			dst_r.h -= 2;
+			SDL_RenderDrawRect(r, &dst_r);
+		} else if (cf.key_focus && cf.mouse_focus
+				&& cf.key_focus != cf.mouse_focus) {
+			/*
+			 * Both sides have focus.  Take care if the color of
+			 * each side's indicator is different.
+			 */
+			if (cf.mf_mouse == cf.mf_key
+					&& (cf.mf_mouse != SDLPUI_FEEDBACK_NONE
+					|| cf.cf_mouse == cf.cf_key)) {
+				const SDL_Color *fc;
+
+				if (cf.mf_mouse == SDLPUI_FEEDBACK_UNAVAIL
+						|| (cf.mf_mouse
+						== SDLPUI_FEEDBACK_NONE
+						&& cf.cf_mouse
+						== SDLPUI_FEEDBACK_UNAVAIL)) {
+					fc = sdlpui_get_color(w,
+						SDLPUI_COLOR_ACTION_UNAVAIL);
+					last_fg = SDL_FALSE;
+				} else if (cf.mf_mouse == SDLPUI_FEEDBACK_ACTION
+						|| (cf.mf_mouse
+						== SDLPUI_FEEDBACK_NONE
+						&& cf.cf_mouse
+						== SDLPUI_FEEDBACK_ACTION)) {
+					fc = sdlpui_get_color(w,
+						SDLPUI_COLOR_ACTION_FEEDBACK);
+					last_fg = SDL_FALSE;
+				} else {
+					fc = fg;
+					last_fg = SDL_TRUE;
+				}
+				SDL_SetRenderDrawColor(r, fc->r, fc->g, fc->b,
+					fc->a);
+
+				dst_r = c->rect;
+				if (!d->texture) {
+					/*
+					 * Rendering directly to the window's
+					 * buffer so use its coordinates.
+					 */
+					dst_r.x += d->rect.x;
+					dst_r.y += d->rect.y;
+				}
+				++dst_r.x;
+				++dst_r.y;
+				dst_r.w -= 2;
+				dst_r.h -= 2;
+				SDL_RenderDrawRect(r, &dst_r);
+			} else {
+				const SDL_Color *leftc, *rightc;
+				SDL_Point points[4];
+				SDL_bool left_fg, right_fg;
+
+				/*
+				 * For now, assume the left side has mouse
+				 * focus and the right side has key focus.
+				 * Swap later if necessary.
+				 */
+				if (cf.mf_mouse == SDLPUI_FEEDBACK_UNAVAIL
+						|| (cf.mf_mouse ==
+						SDLPUI_FEEDBACK_NONE
+						&& cf.cf_mouse ==
+						SDLPUI_FEEDBACK_UNAVAIL)) {
+					leftc = sdlpui_get_color(w,
+						SDLPUI_COLOR_ACTION_UNAVAIL);
+					left_fg = SDL_FALSE;
+				} else if (cf.mf_mouse == SDLPUI_FEEDBACK_ACTION
+						|| (cf.mf_mouse ==
+						SDLPUI_FEEDBACK_NONE
+						&& cf.cf_mouse ==
+						SDLPUI_FEEDBACK_ACTION)) {
+					leftc = sdlpui_get_color(w,
+						SDLPUI_COLOR_ACTION_FEEDBACK);
+					left_fg = SDL_FALSE;
+				} else {
+					leftc = fg;
+					left_fg = SDL_TRUE;
+				}
+				if (cf.mf_key == SDLPUI_FEEDBACK_UNAVAIL
+						|| (cf.mf_key ==
+						SDLPUI_FEEDBACK_NONE
+						&& cf.cf_key ==
+						SDLPUI_FEEDBACK_UNAVAIL)) {
+					rightc = sdlpui_get_color(w,
+						SDLPUI_COLOR_ACTION_UNAVAIL);
+					right_fg = SDL_FALSE;
+				} else if (cf.mf_key == SDLPUI_FEEDBACK_ACTION
+						|| (cf.mf_key ==
+						SDLPUI_FEEDBACK_NONE
+						&& cf.cf_key ==
+						SDLPUI_FEEDBACK_ACTION)) {
+					rightc = sdlpui_get_color(w,
+						SDLPUI_COLOR_ACTION_FEEDBACK);
+					right_fg = SDL_FALSE;
+				} else {
+					rightc = fg;
+					right_fg = SDL_TRUE;
+				}
+				if (cf.key_focus == 1) {
+					const SDL_Color *tmp = leftc;
+
+					leftc = rightc;
+					rightc = tmp;
+					last_fg = left_fg;
+				} else {
+					last_fg = right_fg;
+				}
+
+				points[0].x = c->rect.x + c->rect.w / 2;
+				points[0].y = c->rect.y + 1;
+				if (!d->texture) {
+					points[0].x += d->rect.x;
+					points[0].y += d->rect.y;
+				}
+				points[1].x = points[0].x - (c->rect.w - 2) / 2;
+				points[1].y = points[0].y;
+				points[2].x = points[1].x;
+				points[2].y = points[1].y + c->rect.h - 3;
+				points[3].x = points[0].x;
+				points[3].y = points[2].y;
+				SDL_SetRenderDrawColor(r, leftc->r, leftc->g,
+					leftc->b, leftc->a);
+				SDL_RenderDrawLines(r, points, 4);
+				points[0].x = c->rect.x + c->rect.w / 2 + 1;
+				points[0].y = c->rect.y + 1;
+				if (!d->texture) {
+					points[0].x += d->rect.x;
+					points[0].y += d->rect.y;
+				}
+				points[1].x = points[0].x +
+					(c->rect.w - 5) / 2;
+				points[1].y = points[0].y;
+				points[2].x = points[1].x;
+				points[2].y = points[1].y + c->rect.h - 3;
+				points[3].x = points[0].x;
+				points[3].y = points[2].y;
+				SDL_SetRenderDrawColor(r, rightc->r, rightc->g,
+					rightc->b, rightc->a);
+				SDL_RenderDrawLines(r, points, 4);
+			}
+		} else {
+			/*
+			 * Only the left or right side has focus.  Do not draw
+			 * the line that would split the button in two.
+			 */
+			const SDL_Color *fc;
+			SDL_Point points[4];
+
+			if (cf.mf_mouse == SDLPUI_FEEDBACK_UNAVAIL
+					|| cf.mf_key == SDLPUI_FEEDBACK_UNAVAIL
+					|| (cf.mf_mouse == SDLPUI_FEEDBACK_NONE
+					&& cf.cf_mouse
+					== SDLPUI_FEEDBACK_UNAVAIL)
+					|| (cf.mf_key == SDLPUI_FEEDBACK_NONE
+					&& cf.cf_key
+					== SDLPUI_FEEDBACK_UNAVAIL)) {
+				fc = sdlpui_get_color(w,
+					SDLPUI_COLOR_ACTION_UNAVAIL);
+				last_fg = SDL_FALSE;
+			} else if (cf.mf_mouse == SDLPUI_FEEDBACK_ACTION
+					|| cf.mf_key == SDLPUI_FEEDBACK_ACTION
+					|| (cf.mf_mouse == SDLPUI_FEEDBACK_NONE
+					&& cf.cf_mouse
+					== SDLPUI_FEEDBACK_ACTION)
+					|| (cf.mf_key == SDLPUI_FEEDBACK_NONE
+					&& cf.cf_key
+					== SDLPUI_FEEDBACK_ACTION)) {
+				fc = sdlpui_get_color(w,
+					SDLPUI_COLOR_ACTION_FEEDBACK);
+				last_fg = SDL_FALSE;
+			} else {
+				fc = fg;
+				last_fg = SDL_TRUE;
+			}
+			SDL_SetRenderDrawColor(r, fc->r, fc->g, fc->b, fc->a);
+
+			if (cf.key_focus == 1 || cf.mouse_focus == 1) {
+				points[0].x = c->rect.x + c->rect.w / 2;
+				points[0].y = c->rect.y + 1;
+				if (!d->texture) {
+					points[0].x += d->rect.x;
+					points[0].y += d->rect.y;
+				}
+				points[1].x = points[0].x - c->rect.w / 2 + 1;
+				points[1].y = points[0].y;
+			} else {
+				points[0].x = c->rect.x + c->rect.w / 2 + 1;
+				points[0].y = c->rect.y + 1;
+				if (!d->texture) {
+					points[0].x += d->rect.x;
+					points[0].y += d->rect.y;
+				}
+				points[1].x = points[0].x +
+					(c->rect.w - 5) / 2;
+				points[1].y = points[0].y;
+			}
+			points[2].x = points[1].x;
+			points[2].y = points[1].y + c->rect.h - 3;
+			points[3].x = points[0].x;
+			points[3].y = points[2].y;
+			SDL_RenderDrawLines(r, points, 4);
+		}
+		if (!last_fg) {
+			SDL_SetRenderDrawColor(r, fg->r, fg->g, fg->b, fg->a);
+		}
+	} else {
+		sdlpui_end_focus_transaction();
+		SDL_SetRenderDrawColor(r, fg->r, fg->g, fg->b, fg->a);
+	}
 
 	if (mbp->caption_rect.h > 0 && mbp->caption_rect.w > 0) {
 		dst_r = mbp->caption_rect;
@@ -1179,19 +1537,8 @@ static void render_mb(struct sdlpui_control *c,
 			dst_r.x += d->rect.x;
 			dst_r.y += d->rect.y;
 		}
-		if (mbp->subtype_code != SDLPUI_MB_RANGED_INT) {
-			sdlpui_render_utf8_line(r, font, fg, &dst_r,
-				mbp->caption);
-		} else {
-			/* Fill in the current value in the caption. */
-			size_t ecap_sz = SDL_strlen(mbp->caption) + 16;
-			char *ecap = SDL_malloc(ecap_sz);
-
-			(void)SDL_snprintf(ecap, ecap_sz, mbp->caption,
-				mbp->v.ranged_int.curr);
-			sdlpui_render_utf8_line(r, font, fg, &dst_r, ecap);
-			SDL_free(ecap);
-		}
+		sdlpui_render_utf8_line(r, font, fg, &dst_r,
+			(*c->ftb->get_caption)(c));
 
 		if ((mbp->subtype_code == SDLPUI_MB_TOGGLE
 				|| mbp->subtype_code == SDLPUI_MB_INDICATOR)
@@ -1227,112 +1574,6 @@ static void render_mb(struct sdlpui_control *c,
 		}
 	}
 
-	if (mbp->has_key || mbp->has_mouse) {
-		/*
-		 * Put a border on it to signal that it has focus.  The border
-		 * leaves space for the highlighting that happens if armed.
-		 */
-		if (mbp->subtype_code != SDLPUI_MB_RANGED_INT
-				|| (mbp->has_key && mbp->has_mouse
-				&& mbp->has_key != mbp->has_mouse)) {
-			dst_r = c->rect;
-			if (!d->texture) {
-				/*
-				 * Rendering directly to the window's buffer
-				 * so use its coordinates.
-				 */
-				dst_r.x += d->rect.x;
-				dst_r.y += d->rect.y;
-			}
-			--dst_r.w;
-			--dst_r.h;
-			SDL_RenderDrawRect(r, &dst_r);
-		} else {
-			/*
-			 * Only the left or right side has focus.  Don't draw
-			 * the line that would split the button in two.
-			 */
-			SDL_Point points[4];
-
-			if (mbp->has_key == 1 || mbp->has_mouse == 1) {
-				points[0].x = c->rect.x + c->rect.w / 2;
-				points[0].y = c->rect.y;
-				if (!d->texture) {
-					points[0].x += d->rect.x;
-					points[0].y += d->rect.y;
-				}
-				points[1].x = points[0].x - c->rect.w / 2;
-				points[1].y = points[0].y;
-			} else {
-				points[0].x = c->rect.x + c->rect.w / 2 + 1;
-				points[0].y = c->rect.y;
-				if (!d->texture) {
-					points[0].x += d->rect.x;
-					points[0].y += d->rect.y;
-				}
-				points[1].x = points[0].x +
-					(c->rect.w + 1) / 2 - 2;
-				points[1].y = points[0].y;
-			}
-			points[2].x = points[1].x;
-			points[2].y = points[1].y + c->rect.h - 1;
-			points[3].x = points[0].x;
-			points[3].y = points[2].y;
-			SDL_RenderDrawLines(r, points, 4);
-		}
-	}
-
-	if (mbp->armed) {
-		/*
-		 * Button is depressed.  Was flat with the surface; now
-		 * highlight right and bottom edges as if there's lighting from
-		 * the upper left.
-		 */
-		SDL_Point points[3];
-		int npt;
-
-		if (mbp->subtype_code != SDLPUI_MB_RANGED_INT
-				|| mbp->armed == 3) {
-			points[0].x = c->rect.x;
-			points[0].y = c->rect.y + c->rect.h - 1;
-			if (!d->texture) {
-				points[0].x += d->rect.x;
-				points[0].y += d->rect.y;
-			}
-			points[1].x = points[0].x + c->rect.w - 1;
-			points[1].y = points[0].y;
-			points[2].x = points[1].x;
-			points[2].y = points[1].y - c->rect.h + 1;
-			npt = 3;
-		} else if (mbp->armed == 1) {
-			/* Only the left side is depressed. */
-			points[0].x = c->rect.x;
-			points[0].y = c->rect.y + c->rect.h - 1;
-			if (!d->texture) {
-				points[0].x += d->rect.x;
-				points[0].y += d->rect.y;
-			}
-			points[1].x = points[0].x + c->rect.w / 2;
-			points[1].y = points[0].y;
-			npt = 2;
-		} else {
-			SDL_assert(mbp->armed == 2);
-			/* Only the right side is depressed. */
-			points[0].x = c->rect.x + c->rect.w / 2 + 1;
-			points[0].y = c->rect.y + c->rect.h - 1;
-			if (!d->texture) {
-				points[0].x += d->rect.x;
-				points[0].y += d->rect.y;
-			}
-			points[1].x = points[0].x + (c->rect.w + 1) / 2 - 2;
-			points[1].y = points[0].y;
-			points[2].x = points[1].x;
-			points[2].y = points[1].y - c->rect.h + 1;
-			npt = 3;
-		}
-		SDL_RenderDrawLines(r, points, npt);
-	}
-
 	if (mbp->disabled) {
 		struct sdlpui_stipple *stipple = sdlpui_get_stipple(w);
 
@@ -1351,7 +1592,8 @@ static void respond_default_mb(struct sdlpui_control *c,
 		enum sdlpui_action_hint hint)
 {
 	struct sdlpui_menu_button *mbp;
-	int inci, newi;
+	int has_key, has_mouse, inci, newi;
+	SDL_bool child_already;
 
 	SDL_assert(c->type_code == SDLPUI_CTRL_MENU_BUTTON && c->priv);
 	mbp = c->priv;
@@ -1361,84 +1603,116 @@ static void respond_default_mb(struct sdlpui_control *c,
 	}
 
 	switch (mbp->subtype_code) {
-	case SDLPUI_MB_SUBMENU:
-		if (!mbp->v.submenu.child) {
-			struct sdlpui_dialog *other_child =
-				sdlpui_get_dialog_child(d);
+	case SDLPUI_MB_NONE:
+		sdlpui_begin_focus_transaction();
+		sdlpui_trigger_momentary_feedback(hint,
+			(mbp->callback) ? SDL_TRUE : SDL_FALSE);
+		sdlpui_end_focus_transaction();
+		sdlpui_dialog_mark_for_redraw(d, w);
+		break;
 
-			if (other_child) {
-				sdlpui_popdown_dialog(other_child, w, false);
-			}
-			help_mb_popup_submenu(c, d, w);
+	case SDLPUI_MB_SUBMENU:
+		if (mbp->v.submenu.child) {
+			SDLPUI_EVENT_TRACER((*c->ftb->get_type_name)(c), c,
+				(*c->ftb->get_caption)(c),
+				"child menu already displayed");
+			child_already = SDL_TRUE;
 		} else {
-			SDLPUI_EVENT_TRACER("menu submenu button", c,
-				mbp->caption, "child menu already displayed");
+			help_mb_popup_submenu(c, d, w);
+			child_already = SDL_FALSE;
 		}
-		/* Give the first button in the child menu keyboard focus. */
-		if (mbp->v.submenu.child->ftb->goto_first_control) {
-			(*mbp->v.submenu.child->ftb->goto_first_control)(
-				mbp->v.submenu.child, w);
+		/*
+		 * Give the first button in the child menu keyboard focus.  If
+		 * the menu was already displayed and key focus does not
+		 * change, provide visual feedback.
+		 */
+		if (child_already) {
+			struct sdlpui_control *old_key, *new_key;
+
+			sdlpui_begin_focus_transaction();
+			old_key = sdlpui_get_control_with_focus(
+				SDLPUI_ACTION_HINT_KEY);
+			if (mbp->v.submenu.child->ftb->goto_first_control) {
+				new_key = (*mbp->v.submenu.child->ftb->goto_first_control)(mbp->v.submenu.child, w);
+			} else {
+				new_key = old_key;
+			}
+			if ((!old_key && !new_key) || (old_key && new_key
+					&& old_key->id == new_key->id)) {
+				sdlpui_trigger_momentary_feedback(hint,
+					SDL_FALSE);
+				sdlpui_dialog_mark_for_redraw(d, w);
+			}
+			sdlpui_end_focus_transaction();
+		} else {
+			if (mbp->v.submenu.child->ftb->goto_first_control) {
+				(void)(*mbp->v.submenu.child->ftb->goto_first_control)(
+					mbp->v.submenu.child, w);
+			}
 		}
 		break;
 
 	case SDLPUI_MB_RANGED_INT:
-		if (hint == SDLPUI_ACTION_HINT_KEY
-				|| mbp->has_key == mbp->has_mouse) {
-			inci = (mbp->has_key == 1) ?
-				-1 : ((mbp->has_key == 2) ? 1 : 0);
-		} else if (hint == SDLPUI_ACTION_HINT_MOUSE
-				|| mbp->has_key == 0) {
-			inci = (mbp->has_mouse == 1) ?
-				-1 : ((mbp->has_mouse == 2) ? 1 : 0);
-		} else if (mbp->has_mouse == 0) {
-			inci = (mbp->has_key == 1) ?
-				-1 : ((mbp->has_key == 2) ? 1 : 0);
+		sdlpui_begin_focus_transaction();
+		has_key = sdlpui_control_has_focus(c, SDLPUI_ACTION_HINT_KEY);
+		has_mouse = sdlpui_control_has_focus(c,
+			SDLPUI_ACTION_HINT_MOUSE);
+		if (hint == SDLPUI_ACTION_HINT_KEY || has_key == has_mouse) {
+			inci = (has_key == 1) ? -1 : ((has_key == 2) ? 1 : 0);
+		} else if (hint == SDLPUI_ACTION_HINT_MOUSE || has_key == 0) {
+			inci = (has_mouse == 1)
+				? -1 : ((has_mouse == 2) ? 1 : 0);
+		} else if (has_mouse == 0) {
+			inci = (has_key == 1) ? -1 : 1;
 		} else {
 			/* It's not clear what should be done, so do nothing. */
 			inci = 0;
 		}
-		newi = mbp->v.ranged_int.curr + inci;
-		if (newi < mbp->v.ranged_int.min) {
-			newi = mbp->v.ranged_int.min;
-		} else if (newi > mbp->v.ranged_int.max) {
-			newi = mbp->v.ranged_int.max;
+		if (inci > 0) {
+			if (mbp->v.ranged_int.curr > mbp->v.ranged_int.max
+					- inci) {
+				newi = mbp->v.ranged_int.max;
+			} else {
+				newi = mbp->v.ranged_int.curr + inci;
+			}
+		} else if (inci < 0) {
+			if (mbp->v.ranged_int.curr < mbp->v.ranged_int.min
+					- inci) {
+				newi = mbp->v.ranged_int.min;
+			} else {
+				newi = mbp->v.ranged_int.curr + inci;
+			}
+		} else {
+			newi = mbp->v.ranged_int.curr;
 		}
 		if (newi == mbp->v.ranged_int.curr) {
-#ifndef NDEBUG
-			size_t ecap_sz = SDL_strlen(mbp->caption) + 16;
-			char *ecap = SDL_malloc(ecap_sz);
-
-			(void)SDL_snprintf(ecap, ecap_sz, mbp->caption,
-				mbp->v.ranged_int.curr);
-			SDLPUI_EVENT_TRACER("menu ranged int", c, ecap,
+			SDLPUI_EVENT_TRACER((*c->ftb->get_type_name)(c), c,
+				(*c->ftb->get_caption)(c),
 				"left unchanged by default response");
-			SDL_free(ecap);
-#endif
+			sdlpui_trigger_momentary_feedback(hint, SDL_FALSE);
+			sdlpui_end_focus_transaction();
+			sdlpui_dialog_mark_for_redraw(d, w);
 			return;
 		}
-#ifndef NDEBUG
-		{
-			size_t ecap_sz = SDL_strlen(mbp->caption) + 16;
-			char *ecap = SDL_malloc(ecap_sz);
-
-			(void)SDL_snprintf(ecap, ecap_sz, mbp->caption, newi);
-			SDLPUI_EVENT_TRACER("menu ranged int", c, ecap,
-				"changed by default response");
-			SDL_free(ecap);
+		if (mbp->v.ranged_int.expanded_caption) {
+			SDL_free(mbp->v.ranged_int.expanded_caption);
+			mbp->v.ranged_int.expanded_caption = NULL;
 		}
-#endif
 		mbp->v.ranged_int.old = mbp->v.ranged_int.curr;
 		mbp->v.ranged_int.curr = newi;
-		d->dirty = true;
-		sdlpui_signal_redraw(w);
+		SDLPUI_EVENT_TRACER((*c->ftb->get_type_name)(c), c,
+			(*c->ftb->get_caption)(c),
+			"changed by default response");
+		sdlpui_end_focus_transaction();
+		sdlpui_dialog_mark_for_redraw(d, w);
 		break;
 
 	case SDLPUI_MB_TOGGLE:
-		SDLPUI_EVENT_TRACER("menu toggle", c, mbp->caption,
+		SDLPUI_EVENT_TRACER((*c->ftb->get_type_name)(c), c,
+			(*c->ftb->get_caption)(c),
 			"changed by default response");
 		mbp->v.toggled = !mbp->v.toggled;
-		d->dirty = true;
-		sdlpui_signal_redraw(w);
+		sdlpui_dialog_mark_for_redraw(d, w);
 		break;
 
 	default:
@@ -1446,136 +1720,65 @@ static void respond_default_mb(struct sdlpui_control *c,
 	}
 
 	if (mbp->callback) {
-		(*mbp->callback)(c, d, w);
+		(*mbp->callback)(c, d, w, hint);
 	}
 }
 
 
-static void gain_key_mb(struct sdlpui_control *c, struct sdlpui_dialog *d,
-		struct sdlpui_window *w, int comp_ind)
+static void gain_focus_mb(struct sdlpui_control *c, struct sdlpui_dialog *d,
+		struct sdlpui_window *w, enum sdlpui_action_hint ah,
+		int comp_ind)
 {
 	struct sdlpui_menu_button *mbp;
-	int old;
 
 	SDL_assert(c->type_code == SDLPUI_CTRL_MENU_BUTTON && c->priv);
 	mbp = c->priv;
 
-	SDLPUI_EVENT_TRACER("menu entry", c, mbp->caption,
-		"gained key focus");
-	old = mbp->has_key;
-	if (mbp->subtype_code == SDLPUI_MB_RANGED_INT) {
-		if (comp_ind < 0) {
-			comp_ind += 2;
-		}
-		SDL_assert(comp_ind == 0 || comp_ind == 1);
-		mbp->has_key = comp_ind + 1;
-	} else if (mbp->subtype_code == SDLPUI_MB_INDICATOR) {
-		SDL_assert(0);
-	} else {
-		SDL_assert(comp_ind == 0 || comp_ind == -1);
-		mbp->has_key = 1;
-	}
-	if (old != mbp->has_key) {
-		d->dirty = true;
-		sdlpui_signal_redraw(w);
-	}
 	if (mbp->subtype_code == SDLPUI_MB_SUBMENU && !mbp->v.submenu.child) {
 		help_mb_popup_submenu(c, d, w);
 	}
 }
 
 
-static void lose_key_mb(struct sdlpui_control *c, struct sdlpui_dialog *d,
-		struct sdlpui_window *w, struct sdlpui_control *new_c,
-		struct sdlpui_dialog *new_d)
+static void lose_focus_mb(struct sdlpui_control *c, struct sdlpui_dialog *d,
+		struct sdlpui_window *w, enum sdlpui_action_hint ah,
+		struct sdlpui_control *new_c, struct sdlpui_dialog *new_d)
 {
 	struct sdlpui_menu_button *mbp;
 
 	SDL_assert(c->type_code == SDLPUI_CTRL_MENU_BUTTON && c->priv);
 	mbp = c->priv;
 
-	if (mbp->has_key) {
-		SDLPUI_EVENT_TRACER("menu entry", c, mbp->caption,
-			"lost key focus");
-		mbp->has_key = 0;
-		d->dirty = true;
-		sdlpui_signal_redraw(w);
-	}
-	/*
-	 * Pop down the child dialog if what is gaining focus is not a
-	 * descendant of it.
-	 */
-	if (mbp->subtype_code == SDLPUI_MB_SUBMENU && mbp->v.submenu.child
-			&& (!new_d || !sdlpui_is_descendant_dialog(d, new_d))) {
-		SDLPUI_EVENT_TRACER("submenu entry", c, mbp->caption,
-			"popping down submenu");
-		sdlpui_popdown_dialog(mbp->v.submenu.child, w, false);
-		mbp->v.submenu.child = NULL;
-	}
-}
-
-
-static void gain_mouse_mb(struct sdlpui_control *c, struct sdlpui_dialog *d,
-		struct sdlpui_window *w, int comp_ind)
-{
-	struct sdlpui_menu_button *mbp;
-	int old;
-
-	SDL_assert(c->type_code == SDLPUI_CTRL_MENU_BUTTON && c->priv);
-	mbp = c->priv;
-
-	SDLPUI_EVENT_TRACER("menu entry", c, mbp->caption,
-		"gained mouse focus");
-	old = mbp->has_mouse;
-	if (mbp->subtype_code == SDLPUI_MB_RANGED_INT) {
-		if (comp_ind < 0) {
-			comp_ind += 2;
+	switch (mbp->subtype_code) {
+	case SDLPUI_MB_SUBMENU:
+		if (mbp->v.submenu.child) {
+			/*
+			 * Pop down whatever parts of the menu tree with the
+			 * the child that no longer have focus.
+			 */
+			(void)sdlpui_popdown_dialog(mbp->v.submenu.child,
+				w, SDL_TRUE, SDL_TRUE, SDL_TRUE);
 		}
-		SDL_assert(comp_ind == 0 || comp_ind == 1);
-		mbp->has_mouse = comp_ind + 1;
-	} else if (mbp->subtype_code == SDLPUI_MB_INDICATOR) {
+		break;
+
+	case SDLPUI_MB_NONE:
+	case SDLPUI_MB_INDICATOR:
+	case SDLPUI_MB_RANGED_INT:
+	case SDLPUI_MB_TOGGLE:
+		/*
+		 * If a new dialog is gaining focus, pop down whatevers parts
+		 * of the menu tree including the parent menu for this control
+		 * that no longer have focus.
+		 */
+		if (!new_d || new_d->id != d->id) {
+			(void)sdlpui_popdown_dialog(d, w, SDL_TRUE, SDL_TRUE,
+				SDL_TRUE);
+		}
+		break;
+
+	default:
 		SDL_assert(0);
-	} else {
-		SDL_assert(comp_ind == 0 || comp_ind == -1);
-		mbp->has_mouse = 1;
-	}
-	if (old != mbp->has_mouse) {
-		d->dirty = true;
-		sdlpui_signal_redraw(w);
-	}
-	if (mbp->subtype_code == SDLPUI_MB_SUBMENU && !mbp->v.submenu.child) {
-		help_mb_popup_submenu(c, d, w);
-	}
-}
-
-
-static void lose_mouse_mb(struct sdlpui_control *c, struct sdlpui_dialog *d,
-		struct sdlpui_window *w, struct sdlpui_control *new_c,
-		struct sdlpui_dialog *new_d)
-
-{
-	struct sdlpui_menu_button *mbp;
-
-	SDL_assert(c->type_code == SDLPUI_CTRL_MENU_BUTTON && c->priv);
-	mbp = c->priv;
-
-	if (mbp->has_mouse) {
-		SDLPUI_EVENT_TRACER("menu entry", c, mbp->caption,
-			"lost mouse focus");
-		mbp->has_mouse = 0;
-		d->dirty = true;
-		sdlpui_signal_redraw(w);
-	}
-	/*
-	 * Pop down the child dialog if what is gaining focus is not a
-	 * descendant of it.
-	 */
-	if (mbp->subtype_code == SDLPUI_MB_SUBMENU && mbp->v.submenu.child
-			&& (!new_d || !sdlpui_is_descendant_dialog(d, new_d))) {
-		SDLPUI_EVENT_TRACER("submenu entry", c, mbp->caption,
-			"popping down submenu");
-		sdlpui_popdown_dialog(mbp->v.submenu.child, w, false);
-		mbp->v.submenu.child = NULL;
+		break;
 	}
 }
 
@@ -1588,72 +1791,18 @@ static void lose_child_mb(struct sdlpui_control *c, struct sdlpui_dialog *child)
 	mbp = c->priv;
 	SDL_assert(mbp->subtype_code == SDLPUI_MB_SUBMENU);
 
-	if (mbp->v.submenu.child) {
-		SDL_assert(mbp->v.submenu.child == child);
+	/*
+	 * Only forget the child if it is the one going away; this button may
+	 * already hold a newer one.
+	 */
+	if (mbp->v.submenu.child && mbp->v.submenu.child->id == child->id) {
 		mbp->v.submenu.child = NULL;
 	}
 }
 
 
-static void arm_mb(struct sdlpui_control *c, struct sdlpui_dialog *d,
-		struct sdlpui_window *w, enum sdlpui_action_hint hint)
-{
-	struct sdlpui_menu_button *mbp;
-	int old;
-
-	SDL_assert(c->type_code == SDLPUI_CTRL_MENU_BUTTON && c->priv);
-	mbp = c->priv;
-
-	SDLPUI_EVENT_TRACER("menu entry", c, mbp->caption, "arming");
-	old = mbp->armed;
-	if (mbp->subtype_code != SDLPUI_MB_RANGED_INT) {
-		mbp->armed = 1;
-	} else {
-		if (hint == SDLPUI_ACTION_HINT_KEY
-				|| hint == SDLPUI_ACTION_HINT_NONE) {
-			mbp->armed |= mbp->has_key;
-		}
-		if (hint == SDLPUI_ACTION_HINT_MOUSE
-				|| hint == SDLPUI_ACTION_HINT_NONE) {
-			mbp->armed |= mbp->has_mouse;
-		}
-	}
-	if (old != mbp->armed) {
-		d->dirty = true;
-		sdlpui_signal_redraw(w);
-	}
-}
-
-
-static void disarm_mb(struct sdlpui_control *c, struct sdlpui_dialog *d,
-		struct sdlpui_window *w, enum sdlpui_action_hint hint)
-{
-	struct sdlpui_menu_button *mbp;
-	int old;
-
-	SDL_assert(c->type_code == SDLPUI_CTRL_MENU_BUTTON && c->priv);
-	mbp = c->priv;
-
-	SDLPUI_EVENT_TRACER("menu entry", c, mbp->caption, "disarming");
-	old = mbp->armed;
-	if (mbp->subtype_code != SDLPUI_MB_RANGED_INT
-			|| hint == SDLPUI_ACTION_HINT_NONE) {
-		mbp->armed = 0;
-	} else {
-		if (hint == SDLPUI_ACTION_HINT_KEY) {
-			mbp->armed &= ~mbp->has_key;
-		} else if (hint == SDLPUI_ACTION_HINT_MOUSE) {
-			mbp->armed &= ~mbp->has_mouse;
-		}
-	}
-	if (old != mbp->armed) {
-		d->dirty = true;
-		sdlpui_signal_redraw(w);
-	}
-}
-
-
-static int get_mb_interactable_component(struct sdlpui_control *c, bool first)
+static int get_mb_interactable_component(struct sdlpui_control *c,
+		SDL_bool first)
 {
 	struct sdlpui_menu_button *mbp;
 
@@ -1683,30 +1832,35 @@ static int get_mb_interactable_component(struct sdlpui_control *c, bool first)
 }
 
 
-static bool step_within_mb(struct sdlpui_control *c, bool forward)
+static int step_within_mb(struct sdlpui_control *c, SDL_bool forward)
 {
 	struct sdlpui_menu_button *mbp;
+	int result = 0;
 
 	SDL_assert(c->type_code == SDLPUI_CTRL_MENU_BUTTON && c->priv);
 	mbp = c->priv;
 
-	SDL_assert(mbp->has_key);
 	if (mbp->subtype_code == SDLPUI_MB_RANGED_INT) {
+		int has_key;
+
+		sdlpui_begin_focus_transaction();
+
+		has_key = sdlpui_control_has_focus(c, SDLPUI_ACTION_HINT_KEY);
 		if (forward) {
-			if (mbp->has_key == 1 && mbp->v.ranged_int.curr
+			if (has_key == 1 && mbp->v.ranged_int.curr
 					< mbp->v.ranged_int.max) {
-				mbp->has_key = 2;
-				return true;
+				result = 2;
 			}
 		} else {
-			if (mbp->has_key == 2 && mbp->v.ranged_int.curr
+			if (has_key == 2 && mbp->v.ranged_int.curr
 					> mbp->v.ranged_int.min) {
-				mbp->has_key = 1;
-				return true;
+				result = 1;
 			}
 		}
+
+		sdlpui_end_focus_transaction();
 	}
-	return false;
+	return result;
 }
 
 
@@ -1749,6 +1903,12 @@ static void resize_mb(struct sdlpui_control *c, struct sdlpui_dialog *d,
 		char *ecap = SDL_malloc(ecap_sz);
 		int wtmp, htmp;
 
+		if (!ecap) {
+			SDL_LogCritical(SDL_LOG_CATEGORY_APPLICATION,
+				"could not allocate expanded caption in "
+				"resize_mb()");
+			sdlpui_force_quit();
+		}
 		(void)SDL_snprintf(ecap, ecap_sz, mbp->caption,
 			mbp->v.ranged_int.min);
 		sdlpui_get_utf8_metrics(font, ecap, &sw, &sh);
@@ -1763,7 +1923,8 @@ static void resize_mb(struct sdlpui_control *c, struct sdlpui_dialog *d,
 			sh = htmp;
 		}
 	} else {
-		sdlpui_get_utf8_metrics(font, mbp->caption, &sw, &sh);
+		sdlpui_get_utf8_metrics(font, (*c->ftb->get_caption)(c),
+			&sw, &sh);
 	}
 	if (mbp->subtype_code == SDLPUI_MB_TOGGLE
 			|| mbp->subtype_code == SDLPUI_MB_INDICATOR) {
@@ -1839,6 +2000,12 @@ static void query_mb_natural_size(struct sdlpui_control *c,
 		char *ecap = SDL_malloc(ecap_sz);
 		int wtmp, htmp;
 
+		if (!ecap) {
+			SDL_LogCritical(SDL_LOG_CATEGORY_APPLICATION,
+				"could not allocate expanded caption in "
+				"query_mb_natural_size()");
+			sdlpui_force_quit();
+		}
 		(void)SDL_snprintf(ecap, ecap_sz, mbp->caption,
 			mbp->v.ranged_int.min);
 		sdlpui_get_utf8_metrics(font, ecap, width, height);
@@ -1853,7 +2020,8 @@ static void query_mb_natural_size(struct sdlpui_control *c,
 			*height = htmp;
 		}
 	} else {
-		sdlpui_get_utf8_metrics(font, mbp->caption, width, height);
+		sdlpui_get_utf8_metrics(font, (*c->ftb->get_caption)(c),
+			width, height);
 	}
 	if (mbp->subtype_code == SDLPUI_MB_TOGGLE
 			|| mbp->subtype_code == SDLPUI_MB_INDICATOR) {
@@ -1864,7 +2032,7 @@ static void query_mb_natural_size(struct sdlpui_control *c,
 }
 
 
-static bool is_mb_disabled(const struct sdlpui_control *c)
+static SDL_bool is_mb_disabled(const struct sdlpui_control *c)
 {
 	const struct sdlpui_menu_button *mbp;
 
@@ -1874,19 +2042,19 @@ static bool is_mb_disabled(const struct sdlpui_control *c)
 }
 
 
-static bool set_mb_disabled(struct sdlpui_control *c, struct sdlpui_dialog *d,
-		struct sdlpui_window *w, bool disabled)
+static SDL_bool set_mb_disabled(struct sdlpui_control *c,
+		struct sdlpui_dialog *d, struct sdlpui_window *w,
+		SDL_bool disabled)
 {
 	struct sdlpui_menu_button *mbp;
-	bool old_value;
+	SDL_bool old_value;
 
 	SDL_assert(c->type_code == SDLPUI_CTRL_MENU_BUTTON && c->priv);
 	mbp = c->priv;
 	old_value = mbp->disabled;
-	if (old_value != disabled) {
-		mbp->disabled = disabled;
-		d->dirty = true;
-		sdlpui_signal_redraw(w);
+	if (!old_value != !disabled) {
+		mbp->disabled = (disabled) ? SDL_TRUE : SDL_FALSE;
+		sdlpui_dialog_mark_for_redraw(d, w);
 	}
 	return old_value;
 }
@@ -1921,7 +2089,14 @@ static void cleanup_mb(struct sdlpui_control *c)
 
 	SDL_assert(c->type_code == SDLPUI_CTRL_MENU_BUTTON && c->priv);
 	mbp = c->priv;
+	c->ftb = NULL;
+	c->priv = NULL;
+	c->type_code = 0;
 	SDL_free(mbp->caption);
+	if (mbp->subtype_code == SDLPUI_MB_RANGED_INT
+			&& mbp->v.ranged_int.expanded_caption) {
+		SDL_free(mbp->v.ranged_int.expanded_caption);
+	}
 	SDL_free(mbp);
 }
 
@@ -1935,17 +2110,17 @@ static void cleanup_mb(struct sdlpui_control *c)
  * corner, to test.
  * \param y is the vertical coordinate, relative to the window's upper left
  * corner, to test.
- * \return true if (x, y) is in the control and false otherwise.
+ * \return SDL_TRUE if (x, y) is in the control and SDL_FALSE otherwise.
  */
-bool sdlpui_is_in_control(const struct sdlpui_control *c,
+SDL_bool sdlpui_is_in_control(const struct sdlpui_control *c,
 		const struct sdlpui_dialog *d, Sint32 x, Sint32 y)
 {
 	if (x < d->rect.x + c->rect.x || y < d->rect.y + c->rect.y
 			|| x >= d->rect.x + c->rect.x + c->rect.w
 			|| y >= d->rect.y + c->rect.y + c->rect.h) {
-		return false;
+		return SDL_FALSE;
 	}
-	return true;
+	return SDL_TRUE;
 }
 
 
@@ -1954,11 +2129,11 @@ bool sdlpui_is_in_control(const struct sdlpui_control *c,
  *
  * \param c is the control to query.
  * \return whether or not the control is disabled.  If the control does not
- * support being disabled/enabled, the return value will be false.
+ * support being disabled/enabled, the return value will be SDL_FALSE.
  */
-bool sdlpui_is_disabled(const struct sdlpui_control *c)
+SDL_bool sdlpui_is_disabled(const struct sdlpui_control *c)
 {
-	return (c->ftb->is_disabled) ? (*c->ftb->is_disabled)(c) : false;
+	return (c->ftb->is_disabled) ? (*c->ftb->is_disabled)(c) : SDL_FALSE;
 }
 
 
@@ -1971,13 +2146,13 @@ bool sdlpui_is_disabled(const struct sdlpui_control *c)
  * \param disabled is whether the control should be disabled or not.
  * \return whether or not the prior state of the control was disabled.  If
  * the control does not support changing the disabled/enabled state, the
- * return value will be false.
+ * return value will be SDL_FALSE.
  */
-bool sdlpui_set_disabled(struct sdlpui_control *c, struct sdlpui_dialog *d,
-		struct sdlpui_window *w, bool disabled)
+SDL_bool sdlpui_set_disabled(struct sdlpui_control *c, struct sdlpui_dialog *d,
+		struct sdlpui_window *w, SDL_bool disabled)
 {
 	return (c->ftb->set_disabled) ?
-		(*c->ftb->set_disabled)(c, d, w, disabled) : false;
+		(*c->ftb->set_disabled)(c, d, w, disabled) : SDL_FALSE;
 }
 
 
@@ -2005,6 +2180,124 @@ int sdlpui_get_tag(const struct sdlpui_control *c)
 int sdlpui_set_tag(struct sdlpui_control *c, int new_tag)
 {
 	return (c->ftb->set_tag) ? (*c->ftb->set_tag)(c, new_tag) : 0;
+}
+
+
+/**
+ * Get integer values associated with a control.
+ *
+ * \param c is the control to query.
+ * \param d is the dialog containing the control.
+ * \param w is the window containing the dialog.
+ * \return the number of values retrieved; that will differ from the number
+ * of code-value combinations in the variable part of the argument list if
+ * c does not support returning some of the requested values.
+ *
+ * The variable part of the argument list must have zero or more code-value
+ * combinations separated by commas and followed by a comma and a terminating
+ * SDLPUI_VC_NULL.  A code-value combination is one of the following:
+ *   - SDLPUI_VC_MAXIMUM, pointer to integer : Retrieves the maximum associated
+ *     with the control and stores it at the given location.  Relevant for
+ *     sdlpui_menu_button when it represents a range of integers.
+ *   - SDLPUI_VC_MINIMUM, pointer to integer : Retrieves the minimum associated
+ *     with the control and stores it at the given location.  Relevant for
+ *     sdlpui_menu_button when it represents a range of integers.
+ *   - SDLPUI_VC_VALUE, pointer to integer : Retrieves the value of the control
+ *     and stores it at the given location.  Relevant for sdlpui_menu_button
+ *     when it represents a range of integers, a toggle, or an indicator.  For
+ *     the range of integers, the retrieved value is the current value in the
+ *     range.  For a toggle or indicator, the retrieved value is zero if the
+ *     state of the button is off or a non-zero value if the state of the
+ *     button is on.
+ */
+int sdlpui_get_values(const struct sdlpui_control *c,
+		const struct sdlpui_dialog *d, const struct sdlpui_window *w,
+		...)
+{
+	int count;
+
+	if (c->ftb->get_values) {
+		va_list vp;
+
+		va_start(vp, w);
+		count = (*c->ftb->get_values)(c, d, w, vp);
+		va_end(vp);
+	} else {
+		count = 0;
+	}
+	return count;
+}
+
+
+/**
+ * Change integer values associated with a control.
+ *
+ * \param c is the control to modify.
+ * \param d is the dialog containing the control.
+ * \param w is the window containing the dialog.
+ * \param notify will, if not SDL_FALSE, cause the control's callbacks for a
+ * change in the value to be invoked.  If notify is SDL_FALSE, the callbacks are
+ * not invoked:  it is assumed the caller will handle what the callbacks would
+ * do.  The callbacks in question are sdlpui_menu_button's callback if the
+ * value of a ranged int or toggle menu button changes.
+ * \param hint specifies the type of event triggering the call to
+ * sdlpui_set_values.  Its value will only be used if notify is true.  In that
+ * case, it will be passed to the callback.
+ * \return SDL_FALSE if the changes were applied.  Return SDL_TRUE if the
+ * requested changes were invalid or the control does not support one or more
+ * of the requested changes.
+ *
+ * The variable part of the argument list must have zero or more code-value
+ * combinations separated by commas and followed by a comma and a terminating
+ * SDLPUI_VC_NULL.  A code-value combination is one of the following:
+ *   - SDLPUI_VC_MAXIMUM, integer :  Changes the maximum for the control.
+ *     Relevant for sdlpui_menu_button if it represents a range of integers.
+ *     If the control is a sdlpui_menu_button, the new maximum must be at
+ *     least as large as the minimum (either the new minimum if included in the
+ *     changes or the current minimum).  Changing the maximum without also
+ *     changing the value associated with SDLPUI_VC_VALUE will cause that value
+ *     to be coerced to the new range.  For a sdlpui_menu_button, the value
+ *     will be coerced to the new maximum if it exceeds the new maximum.
+ *   - SDLPUI_VC_MINIMUM, integer :  Changes the minimum for the control.
+ *     Relevant for sdlpui_menu_button if it represents a range of integers.
+ *     If the  control is a sdlpui_menu_button, the new minimum must not be
+ *     larger than the maximum (either the new maximum if included in the
+ *     changes or the current maximum).  Changing the minimum without also
+ *     changing the value associated with SDLPUI_VC_VALUE will cause that value
+ *     to be the new minimum if that value is less than the new minimum.
+ *   - SDLPUI_VC_VALUE, integer :  Changes the value of the control.  Relevant
+ *     for sdlpui_menu_button if it represents a range of integers, a toggle,
+ *     or an indicator.  If the control is a sdlpui_menu_button that represents
+ *     a toggle or an indicator, a non-zero new value puts the control in the
+ *     "on" state and the a new value of zero puts the control in the "off"
+ *     state.  If the control is a sdlpui_menu_button representing an integer
+ *     range, the new value must fall in that range:  it must be greater than
+ *     or equal to the minimum (either the new minimum if included in the
+ *     changes or the current minimum) and less than or equal to the maximum
+ *     (either the new maximum if included in the changes or the current
+ *     maximum).
+ */
+SDL_bool sdlpui_set_values(struct sdlpui_control *c, struct sdlpui_dialog *d,
+		struct sdlpui_window *w, SDL_bool notify,
+		enum sdlpui_action_hint hint, ...)
+{
+	va_list vp;
+	SDL_bool failed;
+
+	va_start(vp, hint);
+	if (c->ftb->set_values) {
+		failed = (*c->ftb->set_values)(c, d, w, notify, hint, vp);
+	} else {
+		/*
+		 * The control does not support changes, so anything other than
+		 * an empty list of changes fails.
+		 */
+		int code = va_arg(vp, int);
+
+		failed = (code != SDLPUI_VC_NULL);
+	}
+	va_end(vp);
+	return failed;
 }
 
 
@@ -2039,50 +2332,37 @@ void sdlpui_change_caption(struct sdlpui_control *c, struct sdlpui_dialog *d,
  * \param d is the dialog containing the control.
  * \param w is the window containing the dialog.
  * \param e is the event to handle.
- * \return true if the event is handled and doesn't need further processing by
- * the dialog; otherwise return false.
+ * \return SDL_TRUE if the event is handled and does not need further
+ * processing by the dialog; otherwise return SDL_FALSE.
  */
-bool sdlpui_control_handle_key(struct sdlpui_control *c,
+SDL_bool sdlpui_control_handle_key(struct sdlpui_control *c,
 		struct sdlpui_dialog *d, struct sdlpui_window *w,
 		const struct SDL_KeyboardEvent *e)
 {
-	if (e->keysym.sym == SDLK_RETURN) {
+	if (e->keysym.sym == SDLK_RETURN && e->state == SDL_PRESSED) {
 		SDL_Keymod mods = sdlpui_get_interesting_keymods();
 
-		if (e->state == SDL_PRESSED) {
-			if (mods == KMOD_NONE && c->ftb->arm) {
-				(*c->ftb->arm)(c, d, w, SDLPUI_ACTION_HINT_KEY);
-			}
-		} else {
-			/*
-			 * Always disarm, regardless of the modifier state,
-			 * in case a modifier key was pressed between
-			 * depressing and releasing the key.
-			 */
-			if (c->ftb->disarm) {
-				(*c->ftb->disarm)(c, d, w,
+		if (mods == KMOD_NONE) {
+			if (c->ftb->respond_default) {
+				SDLPUI_EVENT_TRACER((*c->ftb->get_type_name)(c),
+					c,
+					(c->ftb->get_caption)
+					? (*c->ftb->get_caption)(c) : "(none)",
+					"invoking default reponse");
+				(*c->ftb->respond_default)(c, d, w,
 					SDLPUI_ACTION_HINT_KEY);
-			}
-			if (mods == KMOD_NONE) {
-				if (c->ftb->respond_default) {
-					SDLPUI_EVENT_TRACER("control", c,
-						"(not extracted)",
-						"invoking default reponse");
-					(*c->ftb->respond_default)(c, d, w,
-						SDLPUI_ACTION_HINT_KEY);
-				} else if (d->ftb->respond_default) {
-					SDLPUI_EVENT_TRACER("dialog", d,
-						"(not extracted)",
-						"invoking default reponse");
-					(*d->ftb->respond_default)(d, w);
-				}
+			} else if (d->ftb->respond_default) {
+				SDLPUI_EVENT_TRACER("dialog", d,
+					"(not extracted)",
+					"invoking default reponse");
+				(*d->ftb->respond_default)(d, w);
 			}
 		}
-		return true;
+		return SDL_TRUE;
 	}
 
 	/* Let the containing dialog handle everything else. */
-	return false;
+	return SDL_FALSE;
 }
 
 
@@ -2096,35 +2376,23 @@ bool sdlpui_control_handle_key(struct sdlpui_control *c,
  * \param d is the dialog containing the control.
  * \param w is the window containing the dialog.
  * \param e is the event to handle.
- * \return true if the event is handled and doesn't need further processing by
- * the dialog; otherwise return false.
+ * \return SDL_TRUE if the event is handled and does not need further
+ * processing by the dialog; otherwise return SDL_FALSE.
  */
-bool sdlpui_control_handle_mouseclick(struct sdlpui_control *c,
+SDL_bool sdlpui_control_handle_mouseclick(struct sdlpui_control *c,
 		struct sdlpui_dialog *d, struct sdlpui_window *w,
 		const struct SDL_MouseButtonEvent *e)
 {
-	if (e->button == SDL_BUTTON_LEFT) {
-		if (e->state == SDL_PRESSED) {
-			if (c->ftb->arm) {
-				(*c->ftb->arm)(c, d, w,
-					 SDLPUI_ACTION_HINT_MOUSE);
-			}
-		} else {
-			if (c->ftb->disarm) {
-				(*c->ftb->disarm)(c, d, w,
-					SDLPUI_ACTION_HINT_MOUSE);
-			}
-			if (c->ftb->respond_default) {
-				SDLPUI_EVENT_TRACER("control", c,
-					"(not extracted)",
-					"invoking default response");
-				(*c->ftb->respond_default)(c, d, w,
-					SDLPUI_ACTION_HINT_MOUSE);
-			}
-		}
+	if (e->button == SDL_BUTTON_LEFT && e->state == SDL_PRESSED
+			&& c->ftb->respond_default) {
+		SDLPUI_EVENT_TRACER((*c->ftb->get_type_name)(c), c,
+			(c->ftb->get_caption)
+			? (*c->ftb->get_caption)(c) : "(none)",
+			"invoking default response");
+		(*c->ftb->respond_default)(c, d, w, SDLPUI_ACTION_HINT_MOUSE);
 	}
 	/* Swallow the event, even if nothing was done. */
-	return true;
+	return SDL_TRUE;
 }
 
 
@@ -2138,26 +2406,22 @@ bool sdlpui_control_handle_mouseclick(struct sdlpui_control *c,
  * \param d is the dialog containing the control.
  * \param w is the window containing the dialog.
  * \param e is the event to handle.
- * \return true if the event is handled and doesn't need further processing by
- * the dialog; otherwise return false.
+ * \return SDL_TRUE if the event is handled and does not need further
+ * processing by the dialog; otherwise return SDL_FALSE.
  */
-bool sdlpui_control_handle_mousemove(struct sdlpui_control *c,
+SDL_bool sdlpui_control_handle_mousemove(struct sdlpui_control *c,
 		struct sdlpui_dialog *d, struct sdlpui_window *w,
 		const struct SDL_MouseMotionEvent *e)
 {
-	/*
-	 * Ignore motion events while a mouse button is pressed (at least
-	 * up to the point that the mouse leaves the window).  If the mouse
-	 * is moving within the control, it also does nothing.
-	 */
-	if (e->state != 0 || sdlpui_is_in_control(c, d, e->x, e->y)) {
-		return true;
+	/* If the mouse is moving within the control, it does nothing. */
+	if (sdlpui_is_in_control(c, d, e->x, e->y)) {
+		return SDL_TRUE;
 	}
 	/*
 	 * Otherwise, let the dialog handle the motion to see if it enters
 	 * another control.
 	 */
-	return false;
+	return SDL_FALSE;
 }
 
 
@@ -2168,12 +2432,18 @@ bool sdlpui_control_handle_mousemove(struct sdlpui_control *c,
  * \param c is the control which was activated.
  * \param d is the dialog containing the control.
  * \param w is the window containing the dialog.
+ * \param hint specifies the type of input that triggered the action.  It is
+ * ignored in this function.
  */
 void sdlpui_invoke_dialog_default_action(struct sdlpui_control *c,
-		struct sdlpui_dialog *d, struct sdlpui_window *w)
+		struct sdlpui_dialog *d, struct sdlpui_window *w,
+		enum sdlpui_action_hint hint)
 {
+	(void)hint;
 	if (d->ftb->respond_default) {
-		SDLPUI_EVENT_TRACER("control", c, "(not extracted)",
+		SDLPUI_EVENT_TRACER((*c->ftb->get_type_name)(c), c,
+			(c->ftb->get_caption) ? (*c->ftb->get_caption)(c)
+			: "(none)",
 			"invoking containing dialog's default action");
 		(*d->ftb->respond_default)(d, w);
 	}
@@ -2209,8 +2479,21 @@ void sdlpui_create_image(struct sdlpui_control *c, SDL_Texture *image,
 		enum sdlpui_hor_align halign, int top_margin, int bottom_margin,
 		int left_margin, int right_margin)
 {
-	struct sdlpui_image *ip = SDL_malloc(sizeof(*ip));
+	Uint32 id = sdlpui_reserve_id();
+	struct sdlpui_image *ip;
 
+	if (!id) {
+		SDL_LogCritical(SDL_LOG_CATEGORY_APPLICATION,
+			"could not acquire control ID in "
+			"sdlpui_create_image()");
+		sdlpui_force_quit();
+	}
+	ip = SDL_malloc(sizeof(*ip));
+	if (!ip) {
+		SDL_LogCritical(SDL_LOG_CATEGORY_APPLICATION,
+			"out of memory in sdlpui_create_image()");
+		sdlpui_force_quit();
+	}
 	ip->image = image;
 	ip->halign = halign;
 	ip->top_margin = (top_margin > 0) ? top_margin : 0;
@@ -2219,6 +2502,7 @@ void sdlpui_create_image(struct sdlpui_control *c, SDL_Texture *image,
 	ip->right_margin = (right_margin > 0) ? right_margin : 0;
 	c->ftb = &image_funcs;
 	c->priv = ip;
+	c->id = id;
 	c->type_code = SDLPUI_CTRL_IMAGE;
 }
 
@@ -2241,12 +2525,34 @@ void sdlpui_create_image(struct sdlpui_control *c, SDL_Texture *image,
 void sdlpui_create_label(struct sdlpui_control *c, const char *caption,
 		enum sdlpui_hor_align halign)
 {
-	struct sdlpui_label *lp = SDL_malloc(sizeof(*lp));
+	Uint32 id = sdlpui_reserve_id();
+	struct sdlpui_label *lp;
+	char *caption_copy;
 
-	lp->caption = SDL_strdup(caption);
+	if (!id) {
+		SDL_LogCritical(SDL_LOG_CATEGORY_APPLICATION,
+			"could not acquire control ID in "
+			"sdlpui_create_label()");
+		sdlpui_force_quit();
+	}
+	lp = SDL_malloc(sizeof(*lp));
+	caption_copy = SDL_strdup(caption);
+	if (!lp || !caption_copy) {
+		if (lp) {
+			SDL_free(lp);
+		}
+		if (caption_copy) {
+			SDL_free(caption_copy);
+		}
+		SDL_LogCritical(SDL_LOG_CATEGORY_APPLICATION,
+			"out of memory in sdlpui_create_label()");
+		sdlpui_force_quit();
+	}
+	lp->caption = caption_copy;
 	lp->halign = halign;
 	c->ftb = &label_funcs;
 	c->priv = lp;
+	c->id = id;
 	c->type_code = SDLPUI_CTRL_LABEL;
 }
 
@@ -2260,13 +2566,13 @@ void sdlpui_create_label(struct sdlpui_control *c, const char *caption,
  * independent of the lifetime of the control.
  * \param halign specifies how the label should be horizontally aligned within
  * the control's bounds if the control is wider than the label.
- * \param callback is the function to invoke when the button is released.  It
+ * \param callback is the function to invoke when the button is pressed.  It
  * may be NULL.
  * \param tag is a value the application can use as it wishes to have buttons
  * with the same callback act differently.
- * \param disabled will, if true, cause the button to ignore button or keyboard
- * events and be displayed with an altered appearance until the button is
- * reenabled.
+ * \param disabled will, if not SDL_FALSE, cause the button to ignore button or
+ * keyboard events and be displayed with an altered appearance until the
+ * button is reenabled.
  *
  * Note that the bounding rectangle for the control is not set.  The caller
  * should use c->ftb->resize to set that (perhaps in conjunction with
@@ -2276,20 +2582,40 @@ void sdlpui_create_label(struct sdlpui_control *c, const char *caption,
 void sdlpui_create_push_button(struct sdlpui_control *c, const char *caption,
 		enum sdlpui_hor_align halign, void (*callback)(
 		struct sdlpui_control*, struct sdlpui_dialog*,
-		struct sdlpui_window*), int tag, bool disabled)
+		struct sdlpui_window*, enum sdlpui_action_hint), int tag,
+		SDL_bool disabled)
 {
-	struct sdlpui_push_button *pbp = SDL_malloc(sizeof(*pbp));
+	Uint32 id = sdlpui_reserve_id();
+	struct sdlpui_push_button *pbp;
+	char *caption_copy;
 
-	pbp->caption = SDL_strdup(caption);
+	if (!id) {
+		SDL_LogCritical(SDL_LOG_CATEGORY_APPLICATION,
+			"could not acquire control ID in "
+			"sdlpui_create_push_button()");
+		sdlpui_force_quit();
+	}
+	pbp = SDL_malloc(sizeof(*pbp));
+	caption_copy = SDL_strdup(caption);
+	if (!pbp || !caption_copy) {
+		if (pbp) {
+			SDL_free(pbp);
+		}
+		if (caption_copy) {
+			SDL_free(caption_copy);
+		}
+		SDL_LogCritical(SDL_LOG_CATEGORY_APPLICATION,
+			"out of memory in sdlpui_create_push_button()");
+		sdlpui_force_quit();
+	}
+	pbp->caption = caption_copy;
 	pbp->callback = callback;
 	pbp->halign = halign;
 	pbp->tag = tag;
-	pbp->disabled = disabled;
-	pbp->has_key = false;
-	pbp->has_mouse = false;
-	pbp->armed = false;
+	pbp->disabled = (disabled) ? SDL_TRUE : SDL_FALSE;
 	c->ftb = &push_button_funcs;
 	c->priv = pbp;
+	c->id = id;
 	c->type_code = SDLPUI_CTRL_PUSH_BUTTON;
 }
 
@@ -2303,13 +2629,13 @@ void sdlpui_create_push_button(struct sdlpui_control *c, const char *caption,
  * independent of the lifetime of the control.
  * \param halign specifies how the label should be horizontally aligned within
  * the control's bounds if the control is wider than the label.
- * \param callback is the function to invoke when the button is released.  It
+ * \param callback is the function to invoke when the button is pressed.  It
  * may be NULL.
  * \param tag is a value the application can use as it wishes to have buttons
  * with the same callback act differently.
- * \param disabled will, if true, cause the button to ignore button or keyboard
- * events and be displayed with an altered appearance until the button is
- * reenabled.
+ * \param disabled will, if not SDL_FALSE, cause the button to ignore button or
+ * keyboard events and be displayed with an altered appearance until the
+ * button is reenabled.
  *
  * Note that the bounding rectangle for the control is not set.  The caller
  * should use c->ftb->resize to set that (perhaps in conjunction with
@@ -2319,21 +2645,41 @@ void sdlpui_create_push_button(struct sdlpui_control *c, const char *caption,
 void sdlpui_create_menu_button(struct sdlpui_control *c, const char *caption,
 		enum sdlpui_hor_align halign, void (*callback)(
 		struct sdlpui_control*, struct sdlpui_dialog*,
-		struct sdlpui_window*w), int tag, bool disabled)
+		struct sdlpui_window *w, enum sdlpui_action_hint), int tag,
+		SDL_bool disabled)
 {
-	struct sdlpui_menu_button *mbp = SDL_malloc(sizeof(*mbp));
+	Uint32 id = sdlpui_reserve_id();
+	struct sdlpui_menu_button *mbp;
+	char *caption_copy;
 
-	mbp->caption = SDL_strdup(caption);
+	if (!id) {
+		SDL_LogCritical(SDL_LOG_CATEGORY_APPLICATION,
+			"could not acquire control ID in "
+			"sdlpui_create_menu_button()");
+		sdlpui_force_quit();
+	}
+	mbp = SDL_malloc(sizeof(*mbp));
+	caption_copy = SDL_strdup(caption);
+	if (!mbp || !caption_copy) {
+		if (mbp) {
+			SDL_free(mbp);
+		}
+		if (caption_copy) {
+			SDL_free(caption_copy);
+		}
+		SDL_LogCritical(SDL_LOG_CATEGORY_APPLICATION,
+			"out of memory in sdlpui_create_menu_button()");
+		sdlpui_force_quit();
+	}
+	mbp->caption = caption_copy;
 	mbp->callback = callback;
 	mbp->halign = halign;
 	mbp->tag = tag;
-	mbp->has_key = 0;
-	mbp->has_mouse = 0;
-	mbp->armed = 0;
-	mbp->disabled = disabled;
+	mbp->disabled = (disabled) ? SDL_TRUE : SDL_FALSE;
 	mbp->subtype_code = SDLPUI_MB_NONE;
 	c->ftb = &menu_button_funcs;
 	c->priv = mbp;
+	c->id = id;
 	c->type_code = SDLPUI_CTRL_MENU_BUTTON;
 }
 
@@ -2349,7 +2695,9 @@ void sdlpui_create_menu_button(struct sdlpui_control *c, const char *caption,
  * the control's bounds if the control is wider than the label.
  * \param tag is a value the application can use as it wishes to have otherwise
  * similar indicators act differently.
- * \param curr_value is whether or not the indicator is currently on.
+ * \param curr_value sets the initial state of the indicator.  If curr_value
+ * is not SDL_FALSE, the indicator starts out on.  If curr_value is SDL_FALSE,
+ * the indicator starts out off.
  *
  * Note that the bounding rectangle for the control is not set.  The caller
  * should use c->ftb->resize to set that (perhaps in conjunction with
@@ -2357,22 +2705,41 @@ void sdlpui_create_menu_button(struct sdlpui_control *c, const char *caption,
  * position the control in a dialog.
  */
 void sdlpui_create_menu_indicator(struct sdlpui_control *c, const char *caption,
-		enum sdlpui_hor_align halign, int tag, bool curr_value)
+		enum sdlpui_hor_align halign, int tag, SDL_bool curr_value)
 {
-	struct sdlpui_menu_button *mbp = SDL_malloc(sizeof(*mbp));
+	Uint32 id = sdlpui_reserve_id();
+	struct sdlpui_menu_button *mbp;
+	char *caption_copy;
 
-	mbp->caption = SDL_strdup(caption);
+	if (!id) {
+		SDL_LogCritical(SDL_LOG_CATEGORY_APPLICATION,
+			"could not acquire control ID in "
+			"sdlpui_create_menu_indicator()");
+		sdlpui_force_quit();
+	}
+	mbp = SDL_malloc(sizeof(*mbp));
+	caption_copy = SDL_strdup(caption);
+	if (!mbp || !caption_copy) {
+		if (mbp) {
+			SDL_free(mbp);
+		}
+		if (caption_copy) {
+			SDL_free(caption_copy);
+		}
+		SDL_LogCritical(SDL_LOG_CATEGORY_APPLICATION,
+			"out of memory in sdlpui_create_menu_indicator()");
+		sdlpui_force_quit();
+	}
+	mbp->caption = caption_copy;
 	mbp->callback = NULL;
 	mbp->halign = halign;
 	mbp->tag = tag;
-	mbp->has_key = 0;
-	mbp->has_mouse = 0;
-	mbp->armed = 0;
-	mbp->disabled = false;
+	mbp->disabled = SDL_FALSE;
 	mbp->subtype_code = SDLPUI_MB_INDICATOR;
-	mbp->v.toggled = curr_value;
+	mbp->v.toggled = (curr_value) ? SDL_TRUE : SDL_FALSE;
 	c->ftb = &menu_button_funcs;
 	c->priv = mbp;
+	c->id = id;
 	c->type_code = SDLPUI_CTRL_MENU_BUTTON;
 }
 
@@ -2391,14 +2758,15 @@ void sdlpui_create_menu_indicator(struct sdlpui_control *c, const char *caption,
  * button changes due to a user interface event.  It may be NULL.
  * \param tag is a value the application can use as it wishes to have buttons
  * with the same callback act differently.
- * \param disabled will, if true, cause the button to ignore button or keyboard
- * events and be displayed with an altered appearance until the button is
- * reenabled.
+ * \param disabled will, if not SDL_FALSE, cause the button to ignore button or
+ * keyboard events and be displayed with an altered appearance until the
+ * button is reenabled.
  * \param curr_value is the current value for the integer associated with the
- * button.
+ * button.  It must be greater than or equal to min_value and less than or
+ * equal to max_value.
  * \param min_value is the minimum value for the integer associated with the
  * button.
- * \param max_value is the minimum value for the integer associated with the
+ * \param max_value is the maximum value for the integer associated with the
  * button.  max_value must be greater than or equal to min_value.
  *
  * Note that the bounding rectangle for the control is not set.  The caller
@@ -2409,26 +2777,59 @@ void sdlpui_create_menu_indicator(struct sdlpui_control *c, const char *caption,
 void sdlpui_create_menu_ranged_int(struct sdlpui_control *c,
 		const char *caption, enum sdlpui_hor_align halign,
 		void (*callback)(struct sdlpui_control*, struct sdlpui_dialog*,
-		struct sdlpui_window*), int tag, bool disabled, int curr_value,
-		int min_value, int max_value)
+		struct sdlpui_window*, enum sdlpui_action_hint), int tag,
+		SDL_bool disabled, int curr_value, int min_value, int max_value)
 {
-	struct sdlpui_menu_button *mbp = SDL_malloc(sizeof(*mbp));
+	Uint32 id;
+	struct sdlpui_menu_button *mbp;
+	char *caption_copy;
 
-	mbp->caption = SDL_strdup(caption);
+	if (max_value < min_value) {
+		SDL_LogCritical(SDL_LOG_CATEGORY_APPLICATION,
+			"maximum value is less than the minimum value for "
+			"sdlpui_create_menu_ranged_int()");
+		sdlpui_force_quit();
+	}
+	if (curr_value < min_value || curr_value > max_value) {
+		SDL_LogCritical(SDL_LOG_CATEGORY_APPLICATION,
+			"current value is not between the minimum and "
+			"maximum value for sdlpui_create_menu_ranged_int()");
+		sdlpui_force_quit();
+	}
+	id = sdlpui_reserve_id();
+	if (!id) {
+		SDL_LogCritical(SDL_LOG_CATEGORY_APPLICATION,
+			"could not acquire control ID in "
+			"sdlpui_create_menu_ranged_int()");
+		sdlpui_force_quit();
+	}
+	mbp = SDL_malloc(sizeof(*mbp));
+	caption_copy = SDL_strdup(caption);
+	if (!mbp || !caption_copy) {
+		if (mbp) {
+			SDL_free(mbp);
+		}
+		if (caption_copy) {
+			SDL_free(caption_copy);
+		}
+		SDL_LogCritical(SDL_LOG_CATEGORY_APPLICATION,
+			"out of memory in sdlpui_create_menu_ranged_int()");
+		sdlpui_force_quit();
+	}
+	mbp->caption = caption_copy;
 	mbp->callback = callback;
 	mbp->halign = halign;
 	mbp->tag = tag;
-	mbp->has_key = 0;
-	mbp->has_mouse = 0;
-	mbp->armed = 0;
-	mbp->disabled = disabled;
+	mbp->disabled = (disabled) ? SDL_TRUE : SDL_FALSE;
 	mbp->subtype_code = SDLPUI_MB_RANGED_INT;
+	mbp->v.ranged_int.expanded_caption = NULL;
 	mbp->v.ranged_int.min = min_value;
 	mbp->v.ranged_int.max = max_value;
 	mbp->v.ranged_int.curr = curr_value;
 	mbp->v.ranged_int.old = curr_value;
 	c->ftb = &menu_button_funcs;
 	c->priv = mbp;
+	c->id = id;
 	c->type_code = SDLPUI_CTRL_MENU_BUTTON;
 }
 
@@ -2443,13 +2844,13 @@ void sdlpui_create_menu_ranged_int(struct sdlpui_control *c,
  * independent of the lifetime of the control.
  * \param halign specifies how the label should be horizontally aligned within
  * the control's bounds if the control is wider than the label.
- * \param callback is the function to invoke when the button is released.  It
+ * \param callback is the function to invoke when the button is pressed.  It
  * may be NULL.
  * \param tag is a value the application can use as it wishes to have buttons
  * with the same callback act differently.
- * \param disabled will, if true, cause the button to ignore button or keyboard
- * events and be displayed with an altered appearance until the button is
- * reenabled.
+ * \param disabled will, if not SDL_FALSE, cause the button to ignore button or
+ * keyboard events and be displayed with an altered appearance until the
+ * button is reenabled.
  * \param curr_value is whether the toggle is currently on.
  *
  * Note that the bounding rectangle for the control is not set.  The caller
@@ -2460,23 +2861,42 @@ void sdlpui_create_menu_ranged_int(struct sdlpui_control *c,
 void sdlpui_create_menu_toggle(struct sdlpui_control *c, const char *caption,
 		enum sdlpui_hor_align halign, void (*callback)(
 		struct sdlpui_control*, struct sdlpui_dialog*,
-		struct sdlpui_window*), int tag, bool disabled,
-		bool curr_value)
+		struct sdlpui_window*, enum sdlpui_action_hint hint), int tag,
+		SDL_bool disabled, SDL_bool curr_value)
 {
-	struct sdlpui_menu_button *mbp = SDL_malloc(sizeof(*mbp));
+	Uint32 id = sdlpui_reserve_id();
+	struct sdlpui_menu_button *mbp;
+	char *caption_copy;
 
-	mbp->caption = SDL_strdup(caption);
+	if (!id) {
+		SDL_LogCritical(SDL_LOG_CATEGORY_APPLICATION,
+			"could not acquire control ID in "
+			"sdlpui_create_menu_toggle()");
+		sdlpui_force_quit();
+	}
+	mbp = SDL_malloc(sizeof(*mbp));
+	caption_copy = SDL_strdup(caption);
+	if (!mbp || !caption_copy) {
+		if (mbp) {
+			SDL_free(mbp);
+		}
+		if (caption_copy) {
+			SDL_free(caption_copy);
+		}
+		SDL_LogCritical(SDL_LOG_CATEGORY_APPLICATION,
+			"out of memory in sdlpui_create_menu_toggle()");
+		sdlpui_force_quit();
+	}
+	mbp->caption = caption_copy;
 	mbp->callback = callback;
 	mbp->halign = halign;
 	mbp->tag = tag;
-	mbp->has_key = 0;
-	mbp->has_mouse = 0;
-	mbp->armed = 0;
-	mbp->disabled = disabled;
+	mbp->disabled = (disabled) ? SDL_TRUE : SDL_FALSE;
 	mbp->subtype_code = SDLPUI_MB_TOGGLE;
-	mbp->v.toggled = curr_value;
+	mbp->v.toggled = (curr_value) ? SDL_TRUE : SDL_FALSE;
 	c->ftb = &menu_button_funcs;
 	c->priv = mbp;
+	c->id = id;
 	c->type_code = SDLPUI_CTRL_MENU_BUTTON;
 }
 
@@ -2502,9 +2922,9 @@ void sdlpui_create_menu_toggle(struct sdlpui_control *c, const char *caption,
  * the menu button.
  * \param tag is a value the application can use as it wishes to have otherwise
  * similar buttons act differently.
- * \param disabled will, if true, cause the button to ignore button or keyboard
- * events and be displayed with an altered appearance until the button is
- * reenabled.
+ * \param disabled will, if not SDL_FALSE, cause the button to ignore button or
+ * keyboard events and be displayed with an altered appearance until the
+ * button is reenabled.
  *
  * Note that the bounding rectangle for the control is not set.  The caller
  * should use c->ftb->resize to set that (perhaps in conjunction with
@@ -2516,23 +2936,173 @@ void sdlpui_create_submenu_button(struct sdlpui_control *c, const char *caption,
 		struct sdlpui_control*, struct sdlpui_dialog*,
 		struct sdlpui_window*, int ul_x_win, int ul_y_win),
 		enum sdlpui_child_menu_placement placement, int tag,
-		bool disabled)
+		SDL_bool disabled)
 {
-	struct sdlpui_menu_button *mbp = SDL_malloc(sizeof(*mbp));
+	Uint32 id = sdlpui_reserve_id();
+	struct sdlpui_menu_button *mbp;
+	char *caption_copy;
 
-	mbp->caption = SDL_strdup(caption);
+	if (!id) {
+		SDL_LogCritical(SDL_LOG_CATEGORY_APPLICATION,
+			"could not acquire control ID in "
+			"sdlpui_create_submenu_button()");
+		sdlpui_force_quit();
+	}
+	mbp = SDL_malloc(sizeof(*mbp));
+	caption_copy = SDL_strdup(caption);
+	if (!mbp || !caption_copy) {
+		if (mbp) {
+			SDL_free(mbp);
+		}
+		if (caption_copy) {
+			SDL_free(caption_copy);
+		}
+		SDL_LogCritical(SDL_LOG_CATEGORY_APPLICATION,
+			"out of memory in sdlpui_create_submenu_button()");
+		sdlpui_force_quit();
+	}
+	mbp->caption = caption_copy;
 	mbp->callback = NULL;
 	mbp->halign = halign;
 	mbp->tag = tag;
-	mbp->has_key = 0;
-	mbp->has_mouse = 0;
-	mbp->armed = 0;
-	mbp->disabled = disabled;
+	mbp->disabled = (disabled) ? SDL_TRUE : SDL_FALSE;
 	mbp->subtype_code = SDLPUI_MB_SUBMENU;
 	mbp->v.submenu.creator = creator;
 	mbp->v.submenu.child = NULL;
 	mbp->v.submenu.placement = placement;
 	c->ftb = &menu_button_funcs;
 	c->priv = mbp;
+	c->id = id;
 	c->type_code = SDLPUI_CTRL_MENU_BUTTON;
+}
+
+
+/**
+ * Help a control implement the get_values hook.
+ *
+ * \param vals holds which values are relevant for the control.  If a value,
+ * x, is relevant, vals.x.set should be non-zero and vals.x.val should hold the
+ * control's current setting for that value.  If a value, x, is not relevant,
+ * vals->x.set should be zero.  vals->x.val is not used in that case.  The
+ * stereotypical way to prepare the contents of *vals prior to calling this
+ * function is to use SDL_zero() to zero out the entire structure and then set
+ * the val and set fields of the members that are relevant for the control.
+ * \param vp is the variable argument list passed to the get_values hook.
+ * \return the number of assignments made.
+ */
+int sdlpui_help_get_values(const struct sdlpui_values *vals, va_list vp)
+{
+	int count = 0;
+
+	while (1) {
+		int code = va_arg(vp, int);
+		int *ptr;
+
+		if (code == SDLPUI_VC_NULL) {
+			return count;
+		}
+		ptr = va_arg(vp, int*);
+		switch (code) {
+		case SDLPUI_VC_MAXIMUM:
+			if (vals->maximum.set) {
+				*ptr = vals->maximum.val;
+				++count;
+			}
+			break;
+
+		case SDLPUI_VC_MINIMUM:
+			if (vals->minimum.set) {
+				*ptr = vals->minimum.val;
+				++count;
+			}
+			break;
+
+		case SDLPUI_VC_VALUE:
+			if (vals->value.set) {
+				*ptr = vals->value.val;
+				++count;
+			}
+			break;
+
+		default:
+			SDL_LogCritical(SDL_LOG_CATEGORY_APPLICATION,
+				"sdlpui_help_get_values(): invalid type "
+				"of value, %d, requested", code);
+			sdlpui_force_quit();
+			break;
+		}
+	}
+	return count;
+}
+
+
+/**
+ * Help a control implement the change_values hook.
+ *
+ * \param vals should, at entry, have the set field equal to zero for any
+ * member that the control does not allow to be changed and equal to a
+ * non-zero value (use something different than one if you want to tell what
+ * is modified in this function).  The contents of the val field at entry will
+ * not be used.  At exit, the set field for a member changed by the variable
+ * argument list will be one, and the val field for that member will hold the
+ * value extracted from the variable argument list for that member.  The set
+ * and val fields for other members will remain unchanged between entry and
+ * exit.  The stereotypical way to prepare the contents of *vals prior to
+ * calling this function is to use SDL_zero() to zero out the entire structure
+ * and then set the val and set fields of the members that can be modified
+ * Set the val field for such a member to its current value, and the set field
+ * to -1.
+ * \param vp is the variable argument list passed to the change_values hook.
+ * \return SDL_FALSE if vp only changed values the control allows to be changed.
+ * Otherwise, return SDL_TRUE.
+ */
+SDL_bool sdlpui_help_set_values(struct sdlpui_values *vals, va_list vp)
+{
+	SDL_bool any_bad = SDL_FALSE;
+
+	while (1) {
+		int code = va_arg(vp, int), val;
+
+		if (code == SDLPUI_VC_NULL) {
+			break;
+		}
+		val = va_arg(vp, int);
+		switch (code) {
+		case SDLPUI_VC_MAXIMUM:
+			if (vals->maximum.set) {
+				vals->maximum.val = val;
+				vals->maximum.set = 1;
+			} else {
+				any_bad = SDL_TRUE;
+			}
+			break;
+
+		case SDLPUI_VC_MINIMUM:
+			if (vals->minimum.set) {
+				vals->minimum.val = val;
+				vals->minimum.set = 1;
+			} else {
+				any_bad = SDL_TRUE;
+			}
+			break;
+
+		case SDLPUI_VC_VALUE:
+			if (vals->value.set) {
+				vals->value.val = val;
+				vals->value.set = 1;
+			} else {
+				any_bad = SDL_TRUE;
+			}
+			break;
+
+		default:
+			SDL_LogCritical(SDL_LOG_CATEGORY_APPLICATION,
+				"sdlpui_help_set_values():  invalid type, %d,"
+				"of value modified", code);
+			sdlpui_force_quit();
+			any_bad = SDL_TRUE;
+			break;
+		}
+	}
+	return any_bad;
 }

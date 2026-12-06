@@ -29,6 +29,7 @@
 #include "ui-map.h"
 #include "ui-output.h"
 #include "ui-prefs.h"
+#include "ui-signals.h"
 
 /**
  * Comments and suggestions are welcome. The UI probably needs some
@@ -138,6 +139,17 @@ static int full_h;
 
 /* Want fullscreen? */
 static bool fullscreen = false;
+/*
+ * If true, temporarily not in fullscreen mode because the application
+ * was stopped
+ */
+static bool withdrawn_fullscreen = false;
+
+/*
+ * When an input flush is requested, ignore repeats of a key pressed before the
+ * flush.
+ */
+static bool ignore_repeated_key = false;
 
 static int overdraw = 0;
 static int overdraw_max = 0;
@@ -555,6 +567,11 @@ static int MoreHeightPlus;	/* Increase tile height */
 static int MoreHeightMinus;	/* Decrease tile height */
 static int *GfxButtons;	/* Graphics mode buttons */
 static int SelectedGfx;				/* Current selected gfx */
+
+static bool SimpleConfirm(const char *msg, const char *label1,
+		const char *label2, bool first_default);
+static int sdl_ModalEventLoop(void);
+static void perform_video_resize(bool immediate);
 
 /**
  * Verify if the given path refers to a font file that can be used.
@@ -1241,6 +1258,12 @@ static void hook_quit(const char *str)
 		string_free(FontList[i]);
 }
 
+static bool sdl_deny_disconnect(void)
+{
+	return SimpleConfirm("Saving failed.  Really quit?", NULL, NULL,
+		false) == 1;
+}
+
 static void BringToTop(void)
 {
 	int i, idx;
@@ -1265,6 +1288,37 @@ static void validate_file(const char *s)
 {
 	if (!file_exists(s))
 		quit_fmt("cannot find required file:\n%s", s);
+}
+
+/**
+ * Guess whether a file represents a bitmapped font based on the file name's
+ * extension.
+ *
+ * Only include formats that are handled by FreeType (and therefore SDL_TTF).
+ */
+static bool is_bitmapped_font(const char *file_name)
+{
+	/*
+	 * Microsoft executable only containing font resources; those can
+	 * be stroked fonts, but here assume they are bitmapped as that is
+	 * most common; ignore case in the file extension as both .fon and
+	 * .FON are found
+	 */
+	if (suffix_i(file_name, ".fon")) {
+		return true;
+	}
+	/*
+	 * Portable Compiled Format (PCF) used by X11; accept either
+	 * uncompressed or gzipped compressed versions
+	 */
+	if (suffix(file_name, ".pcf.gz") || suffix(file_name, ".pcf")) {
+		return true;
+	}
+	/* Glyph Bitmap Distribution Format */
+	if (suffix(file_name, ".bdf")) {
+		return true;
+	}
+	return false;
 }
 
 /**
@@ -1421,11 +1475,7 @@ static void RemovePopUp(void)
 
 static void QuitActivate(sdl_Button *sender)
 {
-	SDL_Event Event;
-
-	Event.type = SDL_QUIT;
-
-	SDL_PushEvent(&Event);
+	terms_disconnecting = 1;
 }
 
 static void SetStatusButtons(void)
@@ -1461,10 +1511,139 @@ static void TermFocus(int idx)
 	sdl_BlitAll();
 }	
 
+struct simple_confirm_data {
+	const char *msg;
+	int result;
+};
+
+static void SimpleConfirmHandlePress(sdl_Button *sender)
+{
+	struct simple_confirm_data *sc_data =
+		(struct simple_confirm_data*)sender->data;
+
+	sc_data->result = sender->tag;
+	RemovePopUp();
+}
+
+static void SimpleConfirmDraw(sdl_Window *win)
+{
+	struct simple_confirm_data *sc_data = (struct simple_confirm_data*)
+		win->buttons.buttons[0].data;
+	size_t len = strlen(sc_data->msg);
+	SDL_Rect rc;
+
+	RECT(0, 0, win->width, win->height, &rc);
+	SDL_FillRect(win->surface, &win->surface->clip_rect,
+		SDL_MapRGB(win->surface->format, 255, 255, 255));
+	sdl_DrawBox(win->surface, &win->surface->clip_rect, AltUnselColour, 5);
+	sdl_WindowText(win, AltUnselColour,
+		(win->width - ((len > 128) ? 128 : (int)len) * win->font.width)
+		/ 2, 7, format("%.128s", sc_data->msg));
+}
+
+/**
+ * Present a modal dialog with two choices.
+ *
+ * \param msg is the message to display in the confirmation dialog.
+ * \param label1 is the label for the first button.  If NULL, use "Yes"
+ * as the label.
+ * \param label2 is the label for the second button.  If NULL, use "No"
+ * as the label.
+ * \param first_default indicates whether the first button is the default.
+ * \return 0 if the player selected the first button, 1 if the player
+ * selected the second button, 2 if the dialog was dismissed by SDL_QUIT, or
+ * 3 if the dialog was dismissed by an error from SDL_WaitEvent().
+ */
+static bool SimpleConfirm(const char *msg, const char *label1,
+		const char *label2, bool first_default)
+{
+	struct simple_confirm_data sc_data;
+	size_t len = strlen(msg);
+	int width = ((len > 128) ? 128 : len) * StatusBar.font.width + 14;
+	int height = 4 * StatusBar.font.height + 14;
+	int check_width, button_width, button_height, next, result;
+
+	if (!label1) {
+		label1 = "Yes";
+		button_width = 3;
+	} else {
+		len = strlen(label1);
+		button_width = (len >= 50) ? 49 : (int)len;
+	}
+	if (!label2) {
+		label2 = "No";
+		check_width = 2;
+	} else {
+		len = strlen(label2);
+		check_width = (len >= 50) ? 49 : (int)len;
+	}
+	if (button_width < check_width) {
+		button_width = check_width;
+	}
+	button_width = button_width * StatusBar.font.width + 4;
+	button_height = StatusBar.font.height + 4;
+	check_width = 3 * button_width + button_width / 2 + 14;
+	if (width < check_width) {
+		width = check_width;
+	}
+
+	sc_data.msg = msg;
+	sc_data.result = (first_default) ? 0 : 1;
+	sdl_WindowInit(&PopUp, width, height, AppWin, StatusBar.font.req);
+	PopUp.left = (AppWin->w - width) / 2;
+	PopUp.top = (AppWin->h - height) / 2;
+	next = sdl_ButtonBankNew(&PopUp.buttons);
+	PopUp.buttons.buttons[next].pos.x =
+		(PopUp.width - (5 * button_width / 2)) / 2;
+	PopUp.buttons.buttons[next].pos.y = PopUp.height - button_height - 10;
+	PopUp.buttons.buttons[next].pos.w = button_width;
+	PopUp.buttons.buttons[next].pos.h = button_height;
+	PopUp.buttons.buttons[next].visible = true;
+	PopUp.buttons.buttons[next].activate = SimpleConfirmHandlePress;
+	(void)my_strcpy(PopUp.buttons.buttons[next].caption, label1,
+		sizeof(PopUp.buttons.buttons[next].caption));
+	PopUp.buttons.buttons[next].data = &sc_data;
+	PopUp.buttons.buttons[next].tag = 0;
+	next = sdl_ButtonBankNew(&PopUp.buttons);
+	PopUp.buttons.buttons[next].pos.x = PopUp.width
+		- (button_width + (PopUp.width - (5 * button_width / 2)) / 2);
+	PopUp.buttons.buttons[next].pos.y = PopUp.height - button_height - 10;
+	PopUp.buttons.buttons[next].pos.w = button_width;
+	PopUp.buttons.buttons[next].pos.h = button_height;
+	PopUp.buttons.buttons[next].visible = true;
+	PopUp.buttons.buttons[next].activate = SimpleConfirmHandlePress;
+	(void)my_strcpy(PopUp.buttons.buttons[next].caption, label2,
+		sizeof(PopUp.buttons.buttons[next].caption));
+	PopUp.buttons.buttons[next].data = &sc_data;
+	PopUp.buttons.buttons[next].tag = 1;
+	PopUp.draw_extra = SimpleConfirmDraw;
+
+	popped = true;
+	switch (sdl_ModalEventLoop()) {
+	case 0:
+		result = sc_data.result;
+		break;
+
+	case 1:
+		result = 2;
+		break;
+
+	case 2:
+		result = 3;
+		break;
+
+	default:
+		assert(0);
+		break;
+	}
+	return result;
+}
+
 static void AboutDraw(sdl_Window *win)
 {
 	SDL_Rect rc;
 	SDL_Rect icon;
+	const char *copyright_eol;
 
 	RECT(0, 0, win->width, win->height, &rc);
 
@@ -1478,14 +1657,26 @@ static void AboutDraw(sdl_Window *win)
 	}
 	sdl_WindowText(win, AltUnselColour, 20, 150,
 		format("You are playing %s", buildid));
-	sdl_WindowText(win, AltUnselColour, 20, 160,
+	copyright_eol = SDL_strstr(copyright, "\n");
+	if (copyright_eol) {
+		char *line = SDL_malloc((size_t)(copyright_eol
+			- copyright) + 1);
+
+		(void)SDL_strlcpy(line, copyright,
+			(size_t)(copyright_eol - copyright) + 1);
+		sdl_WindowText(win, AltUnselColour, 20, 160, line);
+		SDL_free(line);
+	} else {
+		sdl_WindowText(win, AltUnselColour, 20, 160, copyright);
+	}
+	sdl_WindowText(win, AltUnselColour, 20, 170,
 		"See http://www.rephial.org");
 }
 
 static void AboutActivate(sdl_Button *sender)
 {
 	int width = 350;
-	int height = 200;
+	int height = 210;
 
 	sdl_WindowInit(&PopUp, width, height, AppWin, StatusBar.font.req);
 	PopUp.left = (AppWin->w / 2) - width / 2;
@@ -2517,7 +2708,7 @@ static void SelectFileFontBrowser(sdl_Button *sender)
 		new_font.preset = false;
 	}
 	new_font.name = new_font.alloc_name;
-	if (suffix_i(new_font.name, ".fon")) {
+	if (is_bitmapped_font(new_font.name)) {
 		new_font.size = 0;
 		new_font.bitmapped = true;
 	} else {
@@ -3314,8 +3505,8 @@ static void FontActivate(sdl_Button *sender)
 		}
 		sdl_ButtonCaption(button, FontList[i]);
 		sdl_ButtonVisible(button, true);
-		button->activate = (suffix_i(FontList[i], ".fon")) ?
-			SelectPresetBitmappedFont : SelectPresetScalableFont;
+		button->activate = (is_bitmapped_font(FontList[i]))
+			? SelectPresetBitmappedFont : SelectPresetScalableFont;
 	}
 
 	if (extra == 2) {
@@ -3411,15 +3602,7 @@ static void AcceptChanges(sdl_Button *sender)
 		if (character_dungeon) do_cmd_redraw();
 
 	if (do_video_reset) {
-		SDL_Event Event;
-		
-		memset(&Event, 0, sizeof(SDL_Event));
-		
-		Event.type = SDL_VIDEORESIZE;
-		Event.resize.w = screen_w;
-		Event.resize.h = screen_h;
-		
-		SDL_PushEvent(&Event);
+		perform_video_resize(false);
 	}
 
 	do_update = false;
@@ -3876,7 +4059,7 @@ static errr load_prefs(void)
 		
 		s = strchr(buf, '=');
 		s++;
-		while (!isalnum(*s)) s++;
+		while (!isalnum((unsigned char)*s)) s++;
 		
 		if (strstr(buf, "Resolution")) {
 			screen_w = atoi(s);
@@ -4503,6 +4686,56 @@ static void sdl_keypress(SDL_keysym keysym)
 
 static void init_windows(void);
 static void init_morewindows(void);
+
+/**
+ * Handle the response to a SDL_VIDEORESIZE event.
+ *
+ * \param e is the event whose type is SDL_VIDEORESIZE.
+ */
+static void sdl_VideoResize(SDL_Event *e)
+{
+	/* Free the surface */
+	SDL_FreeSurface(AppWin);
+
+	if (!fullscreen) {
+		/* Make sure */
+		vflags &= ~(SDL_FULLSCREEN);
+		vflags |= SDL_RESIZABLE;
+
+		screen_w = e->resize.w;
+		screen_h = e->resize.h;
+
+		if (screen_w < 640) screen_w = 640;
+		if (screen_h < 480) screen_h = 480;
+
+		/* Resize the application surface */
+		AppWin = SDL_SetVideoMode(screen_w, screen_h, 0, vflags);
+	} else {
+		/* Make sure */
+		vflags |= SDL_FULLSCREEN;
+		vflags &= ~(SDL_RESIZABLE);
+
+		AppWin = SDL_SetVideoMode(full_w, full_h, 0, vflags);
+	}
+	init_morewindows();
+	init_windows();
+}
+
+static void perform_video_resize(bool immediate)
+{
+	SDL_Event e;
+
+	(void)memset(&e, 0, sizeof(e));
+	e.type = SDL_VIDEORESIZE;
+	e.resize.w = screen_w;
+	e.resize.h = screen_h;
+	if (immediate) {
+		sdl_VideoResize(&e);
+	} else {
+		SDL_PushEvent(&e);
+	}
+}
+
 /**
  * Handle a single message sent to the application.
  *
@@ -4520,7 +4753,17 @@ static errr sdl_HandleEvent(SDL_Event *event)
 		/* Keypresses */
 		case SDL_KEYDOWN:
 		{
-			/* Handle keypress */
+			/*
+			 * Reinstate key repetition if it was turned off
+			 * because input events were flushed.
+			 */
+			if (ignore_repeated_key) {
+				ignore_repeated_key = false;
+				(void)SDL_EnableKeyRepeat(
+					SDL_DEFAULT_REPEAT_DELAY,
+					SDL_DEFAULT_REPEAT_INTERVAL);
+			}
+			/* Forward to the game's core. */
 			sdl_keypress(event->key.keysym);
 			
 			break;
@@ -4554,62 +4797,19 @@ static errr sdl_HandleEvent(SDL_Event *event)
 		}
 			
 		/* Shut down the game */
-		/* XXX - check for stuck inside menu etc... */
 		case SDL_QUIT:
 		{
-			bool really = true;
-
-			/* We are playing a game with an active character */
-			if (character_generated && inkey_flag) {
-				/* Forget messages */
-				msg_flag = false;
-				
-				/* Save the game */
-				if (!save_game_checked()
-						&& !get_check("Saving failed.  Really quit? ")) {
-					really = false;
-				}
-			}
-
-			if (really) {
-				save_prefs();
-				quit(NULL);
-			}
+			terms_disconnecting = 1;
 			break;
 		}
-			
+
 		/* Resize the application */
 		case SDL_VIDEORESIZE:
 		{
-			/* Free the surface */
-			SDL_FreeSurface(AppWin);
-			
-			if (!fullscreen) {
-				/* Make sure */
-				vflags &= ~(SDL_FULLSCREEN);
-				vflags |= SDL_RESIZABLE;
-				
-				screen_w = event->resize.w;
-				screen_h = event->resize.h;
-				
-				if (screen_w < 640) screen_w = 640;
-				if (screen_h < 480) screen_h = 480;
-				
-				/* Resize the application surface */
-				AppWin = SDL_SetVideoMode(screen_w, screen_h, 0, vflags);
-			} else {
-				/* Make sure */
-				vflags |= SDL_FULLSCREEN;
-				vflags &= ~(SDL_RESIZABLE);
-				
-				AppWin = SDL_SetVideoMode(full_w, full_h, 0, vflags);
-			}
-			init_morewindows();
-			init_windows();
-			
+			sdl_VideoResize(event);
 			break;
 		}
-			
+
 		case WINDOW_DRAW:
 		{
 			/* Redraw window that have asked */
@@ -4626,6 +4826,124 @@ static errr sdl_HandleEvent(SDL_Event *event)
 	sdl_WindowUpdate(&StatusBar);
 	sdl_WindowUpdate(&PopUp);
 	return (0);
+}
+
+/**
+ * Perform a modal event loop with all input directed to the PopUp window.
+ *
+ * \return zero if the PopUp window was dismissed normally.  Return one
+ * if the PopUp window was dismissed by a SDL_QUIT event.  Return two if
+ * the PopUp window was dismissed because SDL_WaitEvent() reported an error
+ * with event handling.
+ *
+ * The following events will dismiss the PopUp window without invoking
+ * a callback registered by the caller:  pressing the Escape key, pressing the
+ * right mouse button, SDL_QUIT, or SDL_WaitEvent() reporting an error.
+ *
+ * Uses a simplified form of the event handling from sdl_HandleEvent() and its
+ * children.
+ */
+static int sdl_ModalEventLoop(void)
+{
+	int result = 0;
+
+	while (popped) {
+		SDL_Event e;
+
+		sdl_WindowUpdate(&PopUp);
+		if (SDL_WaitEvent(&e)) {
+			switch (e.type) {
+			case SDL_KEYDOWN:
+				switch (e.key.keysym.sym) {
+				case SDLK_ESCAPE:
+					/* Dismiss the dialog. */
+					if (!e.key.keysym.mod) {
+						RemovePopUp();
+					}
+					break;
+
+				default:
+					/* Do nothing. */
+					break;
+				}
+				break;
+
+			case SDL_MOUSEBUTTONDOWN:
+				if (e.button.button == SDL_BUTTON_LEFT) {
+					mouse.left = 1;
+					mouse.leftx = e.button.x;
+					mouse.lefty = e.button.y;
+
+					(void)sdl_ButtonBankMouseDown(
+						&PopUp.buttons,
+						e.button.x - PopUp.left,
+						e.button.y - PopUp.top);
+				} else if (e.button.button
+						== SDL_BUTTON_RIGHT) {
+					mouse.right = 1;
+					mouse.rightx = e.button.x;
+					mouse.righty = e.button.y;
+
+					RemovePopUp();
+				}
+				break;
+
+			case SDL_MOUSEBUTTONUP:
+				if (e.button.button == SDL_BUTTON_LEFT) {
+					mouse.left = 0;
+					(void)sdl_ButtonBankMouseUp(
+						&PopUp.buttons,
+						e.button.x - PopUp.left,
+						e.button.y - PopUp.top);
+				} else if (e.button.button
+						== SDL_BUTTON_RIGHT) {
+					mouse.right = 0;
+				}
+				break;
+
+			case SDL_MOUSEMOTION:
+				{
+					SDL_Event motion_events[10];
+					int count;
+
+					mouse.x = e.motion.x;
+					mouse.y = e.motion.y;
+					while ((count = SDL_PeepEvents(motion_events,
+							10, SDL_GETEVENT,
+							SDL_EVENTMASK(SDL_MOUSEMOTION)))) {
+						mouse.x = motion_events[count - 1].motion.x;
+						mouse.y = motion_events[count - 1].motion.y;
+					}
+				}
+				break;
+
+			case SDL_QUIT:
+				RemovePopUp();
+				result = 1;
+				break;
+
+			case SDL_VIDEORESIZE:
+				sdl_VideoResize(&e);
+				PopUp.left = (AppWin->w - PopUp.width) / 2;
+				PopUp.top = (AppWin->h - PopUp.height) / 2;
+				PopUp.need_update = true;
+				break;
+
+			case WINDOW_DRAW:
+				sdl_WindowBlit((sdl_Window*)e.user.data1);
+				break;
+
+			default:
+				/* Do nothing. */
+				break;
+			}
+		} else {
+			RemovePopUp();
+			result = 2;
+		}
+	}
+
+	return result;
 }
 
 /**
@@ -4678,21 +4996,28 @@ static errr Term_xtra_sdl_clear(void)
 }
 
 /**
- * Process at least one event
+ * Handle game core's request for input events, waiting for them if v is not
+ * zero.
  */
 static errr Term_xtra_sdl_event(int v)
 {
 	SDL_Event event;
 	errr error = 0;
 
-	/* Wait or check for an event */
+	if (terms_suspending) {
+		signals_perform_deferred_suspend();
+	}
 	if (v) {
 		/* Wait in 0.02s increments while updating animations every 0.2s */
 		int i = 0;
 		while (!SDL_PollEvent(&event)) {
+			if (terms_disconnecting) return 0;
 			if (i == 0) idle_update();
 			usleep(20000);
 			i = (i + 1) % 10;
+			if (terms_suspending) {
+				signals_perform_deferred_suspend();
+			}
 		}
 
 		/* Handle it */
@@ -4805,7 +5130,16 @@ static errr Term_xtra_sdl(int n, int v)
 		/* Flush all events */
 		case TERM_XTRA_FLUSH:
 		{
-			return (Term_xtra_sdl_flush());
+			errr result;
+
+			/*
+			 * Disable key repetiion until the first key press
+			 * after the flush.
+			 */
+			(void)SDL_EnableKeyRepeat(0, 0);
+			result = Term_xtra_sdl_flush();
+			ignore_repeated_key = true;
+			return result;
 		}
 		/* Clear the screen */
 		case TERM_XTRA_CLEAR:
@@ -4854,7 +5188,31 @@ static errr Term_xtra_sdl(int n, int v)
 				text_colours[i].g = angband_color_table[i][2];
 				text_colours[i].b = angband_color_table[i][3];
 			}
+			return 0;
 		}
+		case TERM_XTRA_ALIVE:
+			if (v) {
+				/*
+				 * Resuming:  if we were fullscreen go back
+				 * to that
+				 */
+				if (withdrawn_fullscreen) {
+					fullscreen = true;
+					withdrawn_fullscreen = false;
+					perform_video_resize(false);
+				}
+			} else {
+				/*
+				 * Suspending:  if we are fullscreen, withdraw
+				 * from that
+				 */
+				if (fullscreen) {
+					fullscreen = false;
+					withdrawn_fullscreen = true;
+					perform_video_resize(true);
+				}
+			}
+			return 0;
 	}
 
 	return (1);
@@ -5779,8 +6137,14 @@ int init_sdl(int argc, char *argv[])
 	/* Prepare some more windows(!) */
 	init_morewindows();
 
-	/* Activate  quit hook */
+	/* Activate quit hook */
 	quit_aux = hook_quit;
+
+	/*
+	 * Allow for player intervention if saving the game fails while the UI
+	 * is disconnecting from the game.
+	 */
+	disconnect_denier_hook = sdl_deny_disconnect;
 
 	/* Paranoia */
 	return (0);

@@ -275,103 +275,454 @@ static int blow_color(struct player *p, int blow_idx)
 	return blow->lore_attr;
 }
 
-void lore_learn_spell_if_has(struct monster_lore *lore, const struct monster_race *race, int flag)
+/**
+ * Learn about a monster's spell flag.
+ *
+ * \param lore points to the lore record to be updated for what is learned.
+ * \param p points to the player doing the learning.
+ * \param race points to the struct monster_race describing the monster doing
+ * the casting.
+ * \param flag is the spell flag, from list-mon-spells.h, for the spell.
+ * \param incr will, if true, cause the casting count to be incremented.
+ *
+ * Handles any side effects on the derived known fields in lore and marks
+ * what needs to be redrawn in the user interface.
+ */
+void lore_learn_spell(struct monster_lore *lore, struct player *p,
+		const struct monster_race *race, int flag, bool incr)
 {
-	if (rsf_has(race->spell_flags, flag)) {
-		rsf_on(lore->spell_flags, flag);
+	if (rsf_on(lore->spell_flags, flag)
+			&& rsf_has(race->spell_flags, flag)) {
+		if (incr) {
+			if (mon_spell_is_innate(flag)) {
+				if (lore->cast_innate < 255) {
+					if (lore->cast_innate == z_info->lore_cast_threshold) {
+						lore->innate_freq_known = true;
+					}
+					++lore->cast_innate;
+				}
+			} else {
+				if (lore->cast_spell < 255) {
+					if (lore->cast_spell == z_info->lore_cast_threshold) {
+						lore->spell_freq_known = true;
+					}
+					++lore->cast_spell;
+				}
+			}
+		}
+		/*
+		 * Gained something and it was applicable to this race.
+		 * See if everything is now known or if the user interface
+		 * needs to be redrawn.
+		 */
+		if (rsf_is_equal(lore->spell_flags, race->spell_flags)
+				&& lore_is_fully_known(lore, race)) {
+			lore->all_known = true;
+			lore_update(lore, p, race);
+		} else if (p->upkeep->monster_race == race) {
+			p->upkeep->redraw |= (PR_MONSTER);
+		}
 	}
 }
 
-void lore_learn_spell_if_visible(struct monster_lore *lore, const struct monster *mon, int flag)
+/*
+ * Learn about a monster's spell flag if the monster is visible.
+ *
+ * \param lore points to the lore record to be updated for what is learned.
+ * \param p points to the player doing the learning.
+ * \param mon points to the monster casting the spell.
+ * \param flag is the spell flag, from list-mon-spells.h, for the spell.
+ * \param incr will, if true, cause the casting count to be incremented.
+ *
+ * Handles any side effects on the derived known fields in lore and marks
+ * what needs to be redrawn in the user interface.
+ */
+void lore_learn_spell_if_visible(struct monster_lore *lore,
+		struct player *p, const struct monster* mon, int flag,
+		bool incr)
 {
 	if (monster_is_visible(mon)) {
-		rsf_on(lore->spell_flags, flag);
+		lore_learn_spell(lore, p, mon->race, flag, incr);
 	}
 }
 
-void lore_learn_flag_if_visible(struct monster_lore *lore, const struct monster *mon, int flag)
+/*
+ * Learn about a monster's flag.
+ *
+ * \param lore points to the lore record to be updated for what is learned.
+ * \param p points to the player doing the learning.
+ * \param race points to the struct monster_race describing the monster the
+ * player is learning about.
+ * \param flag is the race flag, from list-mon-race-flags.h, that the player
+ * is learning.
+ *
+ * Handles any side effects on the derived known fields in lore and marks
+ * what needs to be redrawn in the user interface.
+ */
+void lore_learn_flag(struct monster_lore *lore, struct player *p,
+		const struct monster_race *race, int flag)
+{
+	if (rf_on(lore->flags, flag) && rf_has(race->flags, flag)) {
+		/*
+		 * Gained something and it was applicable to this race.
+		 * See if everything is now known or if the user interface
+		 * needs to be redrawn.
+		 */
+		if (rf_is_subset(lore->flags, race->flags)
+				&& lore_is_fully_known(lore, race)) {
+			lore->all_known = true;
+			lore_update(lore, p, race);
+		} else if (p->upkeep->monster_race == race) {
+			p->upkeep->redraw |= (PR_MONSTER);
+		}
+	}
+}
+
+/*
+ * Learn about flags for a monster.
+ *
+ * \param lore points to the lore record to be updated for what is learned.
+ * \param p points to the player doing the learning.
+ * \param race points to the struct monster_race describing the monster the
+ * player is learning about.
+ *
+ * The flags, from list-mon-race-flags.h, to be learned appear after race,
+ * separated by commas and terminated with RF_MAX.  This can be a bit more
+ * efficient than separate calls to lore_learn_flag().
+ *
+ * Handles any side effects on the derived known fields in lore and marks
+ * what needs to be redrawn in the user interface.
+ */
+void lore_learn_flags(struct monster_lore *lore, struct player *p,
+		const struct monster_race *race, ...)
+{
+	va_list args;
+	int f;
+	bool learned = false;
+
+	va_start(args, race);
+	for (f = va_arg(args, int); f != RF_MAX; f = va_arg(args, int)) {
+		if (rf_on(lore->flags, f) && rf_has(race->flags, f)) {
+			learned = true;
+		}
+	}
+	va_end(args);
+
+	if (learned) {
+		if (rf_is_subset(lore->flags, race->flags)
+				&& lore_is_fully_known(lore, race)) {
+			lore->all_known = true;
+			lore_update(lore, p, race);
+		} else if (p->upkeep->monster_race == race) {
+			p->upkeep->redraw |= (PR_MONSTER);
+		}
+	}
+}
+
+/*
+ * Learn about a monster's flag if the monster is visible.
+ *
+ * \param lore points to the lore record to be updated for what is learned.
+ * \param p points to the player doing the learning.
+ * \param mon points to the monster the player is learning about.
+ * \param flag is the race flag, from list-mon-race-flags.h, that the player
+ * is learning.
+ *
+ * Handles any side effects on the derived known fields in lore and marks
+ * what needs to be redrawn in the user interface.
+ */
+void lore_learn_flag_if_visible(struct monster_lore *lore, struct player *p,
+		const struct monster *mon, int flag)
 {
 	if (monster_is_visible(mon)) {
-		rf_on(lore->flags, flag);
+		lore_learn_flag(lore, p, mon->race, flag);
+	}
+}
+
+/*
+ * Learn about flags for a monster if the monster is visible.
+ *
+ * \param lore points to the lore record to be updated for what is learned.
+ * \param p points to the player doing the learning.
+ * \param mon points to the monster the player is learning about.
+ *
+ * The flags, from list-mon-race-flags.h, to be learned appear after race,
+ * separated by commas and terminated with RF_MAX.  This can be a bit more
+ * efficient than separate calls to lore_learn_flag_if_visible().
+ *
+ * Handles any side effects on the derived known fields in lore and marks
+ * what needs to be redrawn in the user interface.
+ */
+void lore_learn_flags_if_visible(struct monster_lore *lore, struct player *p,
+		const struct monster *mon, ...)
+{
+	va_list args;
+	int f;
+	bool learned;
+
+	if (!monster_is_visible(mon)) return;
+
+	learned = false;
+	va_start(args, mon);
+	for (f = va_arg(args, int); f != RF_MAX; f = va_arg(args, int)) {
+		if (rf_on(lore->flags, f) && rf_has(mon->race->flags, f)) {
+			learned = true;
+		}
+	}
+	va_end(args);
+
+	if (learned) {
+		if (rf_is_subset(lore->flags, mon->race->flags)
+				&& lore_is_fully_known(lore, mon->race)) {
+			lore->all_known = true;
+			lore_update(lore, p, mon->race);
+		} else if (p->upkeep->monster_race == mon->race) {
+			p->upkeep->redraw |= (PR_MONSTER);
+		}
 	}
 }
 
 
 /**
- * Update which bits of lore are known
+ * Record in the lore that a player observed a monster's melee attack.
+ *
+ * \param lore is the lore record for the type of monster that attacked.
+ * \param blow_index is the index for the blow.  It must be greater than
+ * or equal to zero and less than z_info->mon_blows_max.
+ * \return true if something was learned and lore_update() should be called
+ * on the lore record.  Otherwise, return false.
  */
-void lore_update(const struct monster_race *race, struct monster_lore *lore)
+bool lore_record_blow(struct monster_lore *lore, int blow_index)
 {
+	assert(blow_index >= 0 && blow_index < z_info->mon_blows_max);
+	if (!lore->blows[blow_index].times_seen) {
+		/* The first time a blow is seen is significant for learning. */
+		lore->blows[blow_index].times_seen = 1;
+		return true;
+	}
+	if (lore->blows[blow_index].times_seen < INT_MAX) {
+		++lore->blows[blow_index].times_seen;
+	}
+	return false;
+}
+
+
+/**
+ * Record in the lore that a player died due to a monster.
+ *
+ * \param lore is the lore record for the type of monster that killed the
+ * player.
+ * \param p is the player that was killed.
+ * \param race points to the race record for the monster that was killed.
+ */
+void lore_record_player_death(struct monster_lore *lore, struct player *p,
+		const struct monster_race *race)
+{
+	if (lore->deaths < 65535) {
+		lore->deaths++;
+		if (p->upkeep->monster_race == race) {
+			p->upkeep->redraw |= (PR_MONSTER);
+		}
+	}
+}
+
+
+/**
+ * Record in the lore that a player killed a monster.
+ *
+ * \param lore is the lore record for the type of monster that was killed
+ * by the player.
+ * \param p is the player that killed the monster.
+ * \param race points to the race record for the monster that was killed.
+ */
+void lore_record_player_victory(struct monster_lore *lore, struct player *p,
+		const struct monster_race *race)
+{
+	bool check_redraw = false;
+
+	/* Count kills this life */
+	if (lore->pkills < 65535) {
+		++lore->pkills;
+		check_redraw = true;
+	}
+
+	/* Count kills in all lives */
+	if (!lore->tkills) {
+		/*
+		 * The first kill is significant for adding information.
+		 * Since lore_update() handles whether anything needs to
+		 * be redrawn, do not set check_redraw.
+		 */
+		lore->tkills = 1;
+		lore_update(lore, p, race);
+	} else if (lore->tkills < 65535) {
+		++lore->tkills;
+		check_redraw = true;
+	}
+
+	if (check_redraw && p->upkeep->monster_race == race) {
+		p->upkeep->redraw |= (PR_MONSTER);
+	}
+}
+
+
+/**
+ * Record in the lore that a player sighted a monster.
+ *
+ * \param lore is the lore record for the type of monster seen by the player.
+ * \param p is the player of interest.
+ * \param race points to the race record for the monster seen.
+ */
+void lore_record_sighting(struct monster_lore *lore, struct player *p,
+		const struct monster_race *race)
+{
+	if (lore->sights < 65535) {
+		++lore->sights;
+		/* Ensure obvious flags are learned on first sighting. */
+		if (lore->sights == 1) {
+			lore_update(lore, p, race);
+		}
+	}
+}
+
+
+/**
+ * Update which bits of lore are known after the caller has fiddled with the
+ * lore structure.
+ *
+ * \param lore points to the lore record to update.
+ * \param p points to the player for which the lore applies.  May be NULL
+ * to skip marking what needs to be redrawn.
+ * \param race points to the monster race corresponding to that lore.
+ */
+void lore_update(struct monster_lore *lore, struct player *p,
+		const struct monster_race *race)
+{
+	static bitflag obv_mask[RF_SIZE], obv_at_death_mask[RF_SIZE];
+	static bool initialize_masks = true;
 	int i;
-	bitflag mask[RF_SIZE];
+	bool fully_known = true;
 
 	if (!race || !lore) return;
 
+	/*
+	 * These masks are fixed once the code is compiled.  Without the
+	 * infrastructure to compile in the result, settle for computing them
+	 * once at runtime and memorizing the result for later calls.
+	 */
+	if (initialize_masks) {
+		/*
+		 * Treat the obvious and display flags as obvious.  The display
+		 * flags are otherwise not learned (except by probing or
+		 * cheating).  Making them obvious means they do not count
+		 * against all_known / lore_is_fully_known().  Other than that,
+		 * they do not affect lore display.
+		 */
+		create_mon_flag_mask(obv_mask, RFT_OBV, RFT_DISP, RFT_MAX);
+
+		/*
+		 * Treat the adjective, noun, drop and generation flags as
+		 * obvious at death.  Outside of the effect on all_known /
+		 * lore_is_fully_known(), the only generation flag affecting
+		 * lore display is FORCE_DEPTH.
+		 */
+		create_mon_flag_mask(obv_at_death_mask, RFT_RACE_A, RFT_RACE_N,
+			RFT_DROP, RFT_GEN, RFT_MAX);
+
+		initialize_masks = false;
+	}
+
 	/* Assume some "obvious" flags */
-	create_mon_flag_mask(mask, RFT_OBV, RFT_MAX);
-	rf_union(lore->flags, mask);
+	rf_union(lore->flags, obv_mask);
 
 	/* Blows */
 	for (i = 0; i < z_info->mon_blows_max; i++) {
 		if (!race->blow) break;
-		if (lore->blow_known[i] || lore->blows[i].times_seen ||
-			lore->all_known) {
+		if (lore->blow_known[i] || lore->blows[i].times_seen
+				|| lore->all_known) {
 			lore->blow_known[i] = true;
 			lore->blows[i].method = race->blow[i].method;
 			lore->blows[i].effect = race->blow[i].effect;
 			lore->blows[i].dice = race->blow[i].dice;
+		} else {
+			fully_known = false;
 		}
 	}
 
 	/* Killing a monster reveals some properties */
-	if ((lore->tkills > 0) || lore->all_known) {
+	if (lore->tkills > 0 || lore->all_known) {
 		lore->armour_known = true;
 		lore->drop_known = true;
-		create_mon_flag_mask(mask, RFT_RACE_A, RFT_RACE_N, RFT_DROP, RFT_MAX);
-		rf_union(lore->flags, mask);
-		rf_on(lore->flags, RF_FORCE_DEPTH);
+		rf_union(lore->flags, obv_at_death_mask);
+	} else {
+		fully_known = false;
 	}
 
 	/* Awareness */
-	if ((((int)lore->wake * (int)lore->wake) > race->sleep) ||
-	    (lore->ignore == UCHAR_MAX) || lore->all_known ||
-	    ((race->sleep == 0) && (lore->tkills >= 10)))
+	if (lore->all_known || lore->ignore == 255
+			|| (int)lore->wake * (int)lore->wake > race->sleep
+			|| (race->sleep == 0 && lore->tkills >= 10)) {
 		lore->sleep_known = true;
+	} else {
+		fully_known = false;
+	}
 
 	/* Spellcasting frequency */
-	if (lore->cast_innate > 50 || lore->all_known) {
+	if (lore->cast_innate > z_info->lore_cast_threshold
+			|| lore->all_known) {
 		lore->innate_freq_known = true;
+	} else if (race->freq_innate) {
+		fully_known = false;
 	}
-	if (lore->cast_spell > 50 || lore->all_known) {
+	if (lore->cast_spell > z_info->lore_cast_threshold || lore->all_known) {
 		lore->spell_freq_known = true;
+	} else if (race->freq_spell) {
+		fully_known = false;
 	}
 
 	/* Flags for probing and cheating */
 	if (lore->all_known) {
 		rf_setall(lore->flags);
 		rsf_copy(lore->spell_flags, race->spell_flags);
+	} else if (fully_known && rf_is_subset(lore->flags, race->flags)
+			&& rsf_is_equal(lore->spell_flags, race->spell_flags)) {
+		lore->all_known = true;
+		lore->armour_known = true;
+		lore->drop_known = true;
+		lore->sleep_known = true;
+		lore->innate_freq_known = true;
+		lore->spell_freq_known = true;
+	}
+
+	if (p && p->upkeep->monster_race == race) {
+		p->upkeep->redraw |= (PR_MONSTER);
 	}
 }
 
 /**
  * Learn everything about a monster.
  *
- * Sets the all_known variable, all flags and all relevant spell flags.
+ * Sets the all_known variable, all flags and all relevant spell flags.  Does
+ * not mark what needs to be redrawn in the user interface.
  */
-void cheat_monster_lore(const struct monster_race *race, struct monster_lore *lore)
+void cheat_monster_lore(struct monster_lore *lore,
+		const struct monster_race *race)
 {
 	assert(race);
 	assert(lore);
 
 	/* Full knowledge */
 	lore->all_known = true;
-	lore_update(race, lore);
+	lore_update(lore, NULL, race);
 }
 
 /**
  * Forget everything about a monster.
+ *
+ * Does not mark what needs to be redrawn in the user interface.
  */
-void wipe_monster_lore(const struct monster_race *race, struct monster_lore *lore)
+void wipe_monster_lore(struct monster_lore *lore,
+		const struct monster_race *race)
 {
 	struct monster_blow *blows;
 	bool *blow_known;
@@ -421,42 +772,46 @@ void wipe_monster_lore(const struct monster_race *race, struct monster_lore *lor
 }
 
 /**
- * Learn about a monster (by "probing" it)
+ * Learn about a monster (by "probing" it).
+ *
+ * \param mon points to the monster being probed.
+ * \param p is the player doing the probing.
  */
-void lore_do_probe(struct monster *mon)
+void lore_do_probe(struct player *p, const struct monster *mon)
 {
 	struct monster_lore *lore = get_lore(mon->race);
 	
 	lore->all_known = true;
-	lore_update(mon->race, lore);
-
-	/* Update monster recall window */
-	if (player->upkeep->monster_race == mon->race)
-		player->upkeep->redraw |= (PR_MONSTER);
+	lore_update(lore, p, mon->race);
 }
 
 /**
  * Determine whether the monster is fully known
+ *
+ * \param lore points to the lore record to inspect for the monster.
+ * \param race points to the race of the monster.
  */
-bool lore_is_fully_known(const struct monster_race *race)
+bool lore_is_fully_known(const struct monster_lore *lore,
+		const struct monster_race *race)
 {
 	unsigned i;
-	struct monster_lore *lore = get_lore(race);
 
 	/* Check if already known */
 	if (lore->all_known)
 		return true;
-		
+
 	if (!lore->armour_known)
 		return false;
 	/* Only check spells if the monster can cast them */
-	if (!lore->spell_freq_known && race->freq_innate + race->freq_spell)
+	if (!lore->spell_freq_known && race->freq_spell)
+		return false;
+	if (!lore->innate_freq_known && race->freq_innate)
 		return false;
 	if (!lore->drop_known)
 		return false;
 	if (!lore->sleep_known)
 		return false;
-		
+
 	/* Check if blows are known */
 	for (i = 0; i < z_info->mon_blows_max; i++){
 		/* Only check if the blow exists */
@@ -464,23 +819,19 @@ bool lore_is_fully_known(const struct monster_race *race)
 			break;
 		if (!lore->blow_known[i])
 			return false;
-		
 	}
-		
+
 	/* Check all the flags */
-	for (i = 0; i < RF_SIZE; i++)
-		if (!lore->flags[i])
-			return false;
-		
-		
+	if (!rf_is_subset(lore->flags, race->flags)) {
+		return false;
+	}
+
 	/* Check spell flags */
-	for (i = 0; i < RSF_SIZE; i++)
-		if (lore->spell_flags[i] != race->spell_flags[i])			
-			return false;
-	
+	if (!rsf_is_equal(lore->spell_flags, race->spell_flags)) {
+		return false;
+	}
+
 	/* The player knows everything */
-	lore->all_known = true;
-	lore_update(race, lore);
 	return true;
 }
 	
@@ -499,9 +850,11 @@ bool lore_is_fully_known(const struct monster_race *race)
  * described later by the monster recall code.  It gives the player a chance
  * to learn if a monster drops only objects or only gold.
  */
-void lore_treasure(struct monster *mon, int num_item, int num_gold)
+void lore_treasure(struct player *p, const struct monster *mon,
+		int num_item, int num_gold)
 {
 	struct monster_lore *lore = get_lore(mon->race);
+	bool learned = false;
 
 	assert(num_item >= 0);
 	assert(num_gold >= 0);
@@ -515,20 +868,28 @@ void lore_treasure(struct monster *mon, int num_item, int num_gold)
 	}
 
 	/* Learn about drop quality */
-	rf_on(lore->flags, RF_DROP_GOOD);
-	rf_on(lore->flags, RF_DROP_GREAT);
+	if (rf_on(lore->flags, RF_DROP_GOOD)) {
+		learned = true;
+	}
+	if (rf_on(lore->flags, RF_DROP_GREAT)) {
+		learned = true;
+	}
 
 	/* Have a chance to learn ONLY_ITEM and ONLY_GOLD */
 	if (num_item && (lore->drop_gold == 0) && one_in_(4)) {
-		rf_on(lore->flags, RF_ONLY_ITEM);
+		if (rf_on(lore->flags, RF_ONLY_ITEM)) {
+			learned = true;
+		}
 	}
 	if (num_gold && (lore->drop_item == 0) && one_in_(4)) {
-		rf_on(lore->flags, RF_ONLY_GOLD);
+		if (rf_on(lore->flags, RF_ONLY_GOLD)) {
+			learned = true;
+		}
 	}
 
 	/* Update monster recall window */
-	if (player->upkeep->monster_race == mon->race) {
-		player->upkeep->redraw |= (PR_MONSTER);
+	if (learned && p->upkeep->monster_race == mon->race) {
+		p->upkeep->redraw |= (PR_MONSTER);
 	}
 }
 
@@ -539,9 +900,8 @@ void lore_treasure(struct monster *mon, int num_item, int num_gold)
  * Known flags will be 1 for present, or 0 for not present. Unknown flags
  * will always be 0.
  */
-void monster_flags_known(const struct monster_race *race,
-						 const struct monster_lore *lore,
-						 bitflag flags[RF_SIZE])
+void monster_flags_known(const struct monster_lore *lore,
+		const struct monster_race *race, bitflag flags[RF_SIZE])
 {
 	rf_copy(flags, race->flags);
 	rf_inter(flags, lore->flags);
@@ -782,18 +1142,20 @@ static void lore_append_clause(textblock *tb, bitflag *f, uint8_t attr,
 	bool comma = count > 2;
 
 	if (count) {
-		int flag;
+		int start_flag = rf_next(f, FLAG_START), flag, next_flag;
+
 		textblock_append(tb, "%s", start);
-		for (flag = rf_next(f, FLAG_START); flag; flag = rf_next(f, flag + 1)) {
+		for (flag = start_flag; flag; flag = next_flag) {
+			next_flag = rf_next(f, flag + 1);
 			/* First entry starts immediately */
-			if (flag != rf_next(f, FLAG_START)) {
+			if (flag != start_flag) {
 				if (comma) {
 					textblock_append(tb, ",");
 				}
 				/* Last entry */
-				if (rf_next(f, flag + 1) == FLAG_END) {
-					textblock_append(tb, " ");
-					textblock_append(tb, "%s", conjunction);
+				if (next_flag == FLAG_END) {
+					textblock_append(tb, " %s",
+						conjunction);
 				}
 				textblock_append(tb, " ");
 			}
@@ -825,21 +1187,22 @@ static void lore_append_spell_clause(textblock *tb, bitflag *f, bool know_hp,
 	bool comma = count > 2;
 
 	if (count) {
-		int spell;
-		for (spell = rsf_next(f, FLAG_START); spell;
-			 spell = rsf_next(f, spell + 1)) {
+		int start_spell = rsf_next(f, FLAG_START), spell, next_spell;
+
+		for (spell = start_spell; spell; spell = next_spell) {
 			int color = spell_color(player, race, spell);
 			int damage = mon_spell_lore_damage(spell, race, know_hp);
 
+			next_spell = rsf_next(f, spell + 1);
 			/* First entry starts immediately */
-			if (spell != rsf_next(f, FLAG_START)) {
+			if (spell != start_spell) {
 				if (comma) {
 					textblock_append(tb, ",");
 				}
 				/* Last entry */
-				if (rsf_next(f, spell + 1) == FLAG_END) {
-					textblock_append(tb, " ");
-					textblock_append(tb, "%s", conjunction);
+				if (next_spell == FLAG_END) {
+					textblock_append(tb, " %s",
+						conjunction);
 				}
 				textblock_append(tb, " ");
 			}
@@ -868,7 +1231,7 @@ void lore_append_kills(textblock *tb, const struct monster_race *race,
 					   const struct monster_lore *lore,
 					   const bitflag known_flags[RF_SIZE])
 {
-	monster_sex_t msex = MON_SEX_NEUTER;
+	monster_sex_t msex;
 	bool out = true;
 
 	assert(tb && race && lore);
@@ -962,23 +1325,36 @@ void lore_append_movement(textblock *tb, const struct monster_race *race,
 						  const struct monster_lore *lore,
 						  bitflag known_flags[RF_SIZE])
 {
+	static bitflag adj_mask[RF_SIZE], noun_mask[RF_SIZE];
+	static bool initialize_masks = true;
 	int f;
 	bitflag flags[RF_SIZE];
 
 	assert(tb && race && lore);
 
+	/*
+	 * These masks are fixed once the code is compiled.  Without the
+	 * infrastructure to compile in the result, settle for computing them
+	 * once at runtime and memorizing the result for later calls.
+	 */
+	if (initialize_masks) {
+		create_mon_flag_mask(adj_mask, RFT_RACE_A, RFT_MAX);
+		create_mon_flag_mask(noun_mask, RFT_RACE_N, RFT_MAX);
+		initialize_masks = false;
+	}
+
 	textblock_append(tb, "This");
 
 	/* Get adjectives */
-	create_mon_flag_mask(flags, RFT_RACE_A, RFT_MAX);
-	rf_inter(flags, race->flags);
+	rf_copy(flags, race->flags);
+	rf_inter(flags, adj_mask);
 	for (f = rf_next(flags, FLAG_START); f; f = rf_next(flags, f + 1)) {
 		textblock_append_c(tb, COLOUR_L_BLUE, " %s", describe_race_flag(f));
 	}
 
 	/* Get noun */
-	create_mon_flag_mask(flags, RFT_RACE_N, RFT_MAX);
-	rf_inter(flags, race->flags);
+	rf_copy(flags, race->flags);
+	rf_inter(flags, noun_mask);
 	f = rf_next(flags, FLAG_START);
 	if (f) {
 		textblock_append_c(tb, COLOUR_L_BLUE, " %s", describe_race_flag(f));
@@ -1041,6 +1417,11 @@ void lore_append_movement(textblock *tb, const struct monster_race *race,
 
 	/* End this sentence */
 	textblock_append(tb, ".  ");
+
+	if (rf_has(known_flags, RF_FRIGHTENED)) {
+		textblock_append(tb, "%s will always attempt to flee.  ",
+			lore_pronoun_nominative(lore_monster_sex(race), true));
+	}
 }
 
 /**
@@ -1058,16 +1439,15 @@ void lore_append_toughness(textblock *tb, const struct monster_race *race,
 						   const struct monster_lore *lore,
 						   bitflag known_flags[RF_SIZE])
 {
-	monster_sex_t msex = MON_SEX_NEUTER;
-	struct object *weapon = equipped_item_by_slot_name(player, "weapon");
-
 	assert(tb && race && lore);
-
-	/* Extract a gender (if applicable) */
-	msex = lore_monster_sex(race);
 
 	/* Describe monster "toughness" */
 	if (lore->armour_known) {
+		struct object *weapon =
+			equipped_item_by_slot_name(player, "weapon");
+		/* Extract a gender (if applicable) */
+		monster_sex_t msex = lore_monster_sex(race);
+
 		/* Hitpoints */
 		textblock_append(tb, "%s has a", lore_pronoun_nominative(msex, true));
 
@@ -1080,14 +1460,13 @@ void lore_append_toughness(textblock *tb, const struct monster_race *race,
 		/* Armor */
 		textblock_append(tb, ", and an armor rating of ");
 		textblock_append_c(tb, COLOUR_L_BLUE, "%d", race->ac);
-		textblock_append(tb, ".  ");
 
 		/* Player's base chance to hit */
 		random_chance c;
 		hit_chance(&c, chance_of_melee_hit_base(player, weapon), race->ac);
 		int percent = random_chance_scaled(c, 100);
 
-		textblock_append(tb, "You have a");
+		textblock_append(tb, ".  You have a");
 		if (percent == 8 || percent / 10 == 8)
 			textblock_append(tb, "n");
 		textblock_append_c(tb, COLOUR_L_BLUE, " %d", percent);
@@ -1136,9 +1515,12 @@ void lore_append_exp(textblock *tb, const struct monster_race *race,
 					 (long)1000 / player->lev + 5) / 10);
 
 	/* Calculate textual representation */
-	strnfmt(buf, sizeof(buf), "%ld", exp_integer);
-	if (exp_fraction)
-		my_strcat(buf, format(".%02ld", exp_fraction), sizeof(buf));
+	if (exp_fraction) {
+		strnfmt(buf, sizeof(buf), "%ld.%02ld", exp_integer,
+			exp_fraction);
+	} else {
+		strnfmt(buf, sizeof(buf), "%ld", exp_integer);
+	}
 
 	/* Mention the experience */
 	textblock_append(tb, " is worth ");
@@ -1178,8 +1560,8 @@ void lore_append_drop(textblock *tb, const struct monster_race *race,
 					  const struct monster_lore *lore,
 					  bitflag known_flags[RF_SIZE])
 {
-	int n = 0, nspec = 0;
-	monster_sex_t msex = MON_SEX_NEUTER;
+	int n, nspec = 0;
+	monster_sex_t msex;
 
 	assert(tb && race && lore);
 	if (!lore->drop_known) return;
@@ -1277,14 +1659,33 @@ void lore_append_abilities(textblock *tb, const struct monster_race *race,
 						   const struct monster_lore *lore,
 						   bitflag known_flags[RF_SIZE])
 {
+	static bitflag alter_mask[RF_SIZE], det_mask[RF_SIZE];
+	static bitflag vuln_mask[RF_SIZE], vuln_i_mask[RF_SIZE];
+	static bitflag res_mask[RF_SIZE], prot_mask[RF_SIZE];
+	static bool initialize_masks = true;
 	int flag;
 	char start[40];
 	const char *initial_pronoun;
 	bool prev = false;
 	bitflag current_flags[RF_SIZE], test_flags[RF_SIZE];
-	monster_sex_t msex = MON_SEX_NEUTER;
+	monster_sex_t msex;
 
 	assert(tb && race && lore);
+
+	/*
+	 * These masks are fixed once the code is compiled.  Without the
+	 * infrastructure to compile in the result, settle for computing them
+	 * once at runtime and memorizing the result for later calls.
+	 */
+	if (initialize_masks) {
+		create_mon_flag_mask(alter_mask, RFT_ALTER, RFT_MAX);
+		create_mon_flag_mask(det_mask, RFT_DET, RFT_MAX);
+		create_mon_flag_mask(vuln_mask, RFT_VULN, RFT_MAX);
+		create_mon_flag_mask(vuln_i_mask, RFT_VULN_I, RFT_MAX);
+		create_mon_flag_mask(res_mask, RFT_RES, RFT_MAX);
+		create_mon_flag_mask(prot_mask, RFT_PROT, RFT_MAX);
+		initialize_masks = false;
+	}
 
 	/* Extract a gender (if applicable) and get a pronoun for the start of
 	 * sentences */
@@ -1292,14 +1693,14 @@ void lore_append_abilities(textblock *tb, const struct monster_race *race,
 	initial_pronoun = lore_pronoun_nominative(msex, true);
 
 	/* Describe environment-shaping abilities. */
-	create_mon_flag_mask(current_flags, RFT_ALTER, RFT_MAX);
-	rf_inter(current_flags, known_flags);
+	rf_copy(current_flags, known_flags);
+	rf_inter(current_flags, alter_mask);
 	strnfmt(start, sizeof(start), "%s can ", initial_pronoun);
 	lore_append_clause(tb, current_flags, COLOUR_WHITE, start, "and", ".  ");
 
 	/* Describe detection traits */
-	create_mon_flag_mask(current_flags, RFT_DET, RFT_MAX);
-	rf_inter(current_flags, known_flags);
+	rf_copy(current_flags, known_flags);
+	rf_inter(current_flags, det_mask);
 	strnfmt(start, sizeof(start), "%s is ", initial_pronoun);
 	lore_append_clause(tb, current_flags, COLOUR_WHITE, start, "and", ".  ");
 
@@ -1327,7 +1728,8 @@ void lore_append_abilities(textblock *tb, const struct monster_race *race,
 	}
 
 	/* Collect susceptibilities */
-	create_mon_flag_mask(current_flags, RFT_VULN, RFT_VULN_I, RFT_MAX);
+	rf_copy(current_flags, vuln_mask);
+	rf_union(current_flags, vuln_i_mask);
 	rf_inter(current_flags, known_flags);
 	strnfmt(start, sizeof(start), "%s is hurt by ", initial_pronoun);
 	lore_append_clause(tb, current_flags, COLOUR_VIOLET, start, "and", "");
@@ -1336,13 +1738,12 @@ void lore_append_abilities(textblock *tb, const struct monster_race *race,
 	}
 
 	/* Collect immunities and resistances */
-	create_mon_flag_mask(current_flags, RFT_RES, RFT_MAX);
-	rf_inter(current_flags, known_flags);
+	rf_copy(current_flags, known_flags);
+	rf_inter(current_flags, res_mask);
 
 	/* Note lack of vulnerability as a resistance */
-	create_mon_flag_mask(test_flags, RFT_VULN, RFT_MAX);
-	for (flag = rf_next(test_flags, FLAG_START); flag;
-		 flag = rf_next(test_flags, flag + 1)) {
+	for (flag = rf_next(vuln_mask, FLAG_START); flag;
+			flag = rf_next(vuln_mask, flag + 1)) {
 		if (rf_has(lore->flags, flag) && !rf_has(known_flags, flag)) {
 			rf_on(current_flags, flag);
 		}
@@ -1359,17 +1760,16 @@ void lore_append_abilities(textblock *tb, const struct monster_race *race,
 
 	/* Collect known but average susceptibilities */
 	rf_wipe(current_flags);
-	create_mon_flag_mask(test_flags, RFT_RES, RFT_MAX);
-	for (flag = rf_next(test_flags, FLAG_START); flag;
-		 flag = rf_next(test_flags, flag + 1)) {
+	for (flag = rf_next(res_mask, FLAG_START); flag;
+			flag = rf_next(res_mask, flag + 1)) {
 		if (rf_has(lore->flags, flag) && !rf_has(known_flags, flag)) {
 			rf_on(current_flags, flag);
 		}
 	}
 
 	/* Vulnerabilities need to be specifically removed */
-	create_mon_flag_mask(test_flags, RFT_VULN_I, RFT_MAX);
-	rf_inter(test_flags, known_flags);
+	rf_copy(test_flags, known_flags);
+	rf_inter(test_flags, vuln_i_mask);
 	for (flag = rf_next(test_flags, FLAG_START); flag;
 		 flag = rf_next(test_flags, flag + 1)) {
 		int susc_flag;
@@ -1397,8 +1797,8 @@ void lore_append_abilities(textblock *tb, const struct monster_race *race,
 	}
 
 	/* Collect non-effects */
-	create_mon_flag_mask(current_flags, RFT_PROT, RFT_MAX);
-	rf_inter(current_flags, known_flags);
+	rf_copy(current_flags, known_flags);
+	rf_inter(current_flags, prot_mask);
 	if (prev) {
 		my_strcpy(start, ", and cannot be ", sizeof(start));
 	} else {
@@ -1426,17 +1826,14 @@ void lore_append_awareness(textblock *tb, const struct monster_race *race,
 						   const struct monster_lore *lore,
 						   bitflag known_flags[RF_SIZE])
 {
-	monster_sex_t msex = MON_SEX_NEUTER;
-
 	assert(tb && race && lore);
 
-	/* Extract a gender (if applicable) */
-	msex = lore_monster_sex(race);
-
 	/* Do we know how aware it is? */
-	if (lore->sleep_known)
-	{
+	if (lore->sleep_known) {
 		const char *aware = lore_describe_awareness(race->sleep);
+		/* Extract a gender (if applicable) */
+		monster_sex_t msex = lore_monster_sex(race);
+
 		textblock_append(tb, "%s %s intruders, which %s may notice from ",
 						 lore_pronoun_nominative(msex, true), aware,
 						 lore_pronoun_nominative(msex, false));
@@ -1459,15 +1856,13 @@ void lore_append_friends(textblock *tb, const struct monster_race *race,
 						 const struct monster_lore *lore,
 						 bitflag known_flags[RF_SIZE])
 {
-	monster_sex_t msex = MON_SEX_NEUTER;
-
 	assert(tb && race && lore);
-
-	/* Extract a gender (if applicable) */
-	msex = lore_monster_sex(race);
 
 	/* Describe friends */
 	if (race->friends || race->friends_base) {
+		/* Extract a gender (if applicable) */
+		monster_sex_t msex = lore_monster_sex(race);
+
 		textblock_append(tb, "%s may appear with other monsters",
 						 lore_pronoun_nominative(msex, true));
 		if (rf_has(known_flags, RF_GROUP_AI))
@@ -1492,15 +1887,28 @@ void lore_append_spells(textblock *tb, const struct monster_race *race,
 						const struct monster_lore *lore,
 						bitflag known_flags[RF_SIZE])
 {
-	monster_sex_t msex = MON_SEX_NEUTER;
+	static bitflag innate_mask[RSF_SIZE], breath_mask[RSF_SIZE];
+	static bool initialize_masks = true;
+	monster_sex_t msex;
 	bool innate = false;
 	bool breath = false;
 	const char *initial_pronoun;
 	bool know_hp;
-	bitflag current_flags[RSF_SIZE], test_flags[RSF_SIZE];
+	bitflag current_flags[RSF_SIZE];
 	const struct monster_race *old_ref;
 
 	assert(tb && race && lore);
+
+	/*
+	 * These masks are fixed once the code is compiled.  Without the
+	 * infrastructure to compile in the result, settle for computing them
+	 * once at runtime and memorizing the result for later calls.
+	 */
+	if (initialize_masks) {
+		create_mon_spell_mask(innate_mask, RST_INNATE, RST_NONE);
+		create_mon_spell_mask(breath_mask, RST_BREATH, RST_NONE);
+		initialize_masks = false;
+	}
 
 	/* Set the race for expressions in the spells. */
 	old_ref = ref_race;
@@ -1514,10 +1922,9 @@ void lore_append_spells(textblock *tb, const struct monster_race *race,
 	initial_pronoun = lore_pronoun_nominative(msex, true);
 
 	/* Collect innate (non-breath) attacks */
-	create_mon_spell_mask(current_flags, RST_INNATE, RST_NONE);
-	rsf_inter(current_flags, lore->spell_flags);
-	create_mon_spell_mask(test_flags, RST_BREATH, RST_NONE);
-	rsf_diff(current_flags, test_flags);
+	rsf_copy(current_flags, lore->spell_flags);
+	rsf_inter(current_flags, innate_mask);
+	rsf_diff(current_flags, breath_mask);
 	if (!rsf_is_empty(current_flags)) {
 		textblock_append(tb, "%s may ", initial_pronoun);
 		lore_append_spell_clause(tb, current_flags, know_hp, race, "or", "");
@@ -1525,8 +1932,8 @@ void lore_append_spells(textblock *tb, const struct monster_race *race,
 	}
 
 	/* Collect breaths */
-	create_mon_spell_mask(current_flags, RST_BREATH, RST_NONE);
-	rsf_inter(current_flags, lore->spell_flags);
+	rsf_copy(current_flags, lore->spell_flags);
+	rsf_inter(current_flags, breath_mask);
 	if (!rsf_is_empty(current_flags)) {
 		if (innate) {
 			textblock_append(tb, ", and may ");
@@ -1560,10 +1967,10 @@ void lore_append_spells(textblock *tb, const struct monster_race *race,
 		textblock_append(tb, ".  ");
 	}
 
-	/* Collect spell information */
+	/* Collect other spell information */
 	rsf_copy(current_flags, lore->spell_flags);
-	create_mon_spell_mask(test_flags, RST_BREATH, RST_INNATE, RST_NONE);
-	rsf_diff(current_flags, test_flags);
+	rsf_diff(current_flags, innate_mask);
+	rsf_diff(current_flags, breath_mask);
 	if (!rsf_is_empty(current_flags)) {
 		/* Intro */
 		textblock_append(tb, "%s may ", initial_pronoun);
@@ -1623,7 +2030,7 @@ void lore_append_attack(textblock *tb, const struct monster_race *race,
 						bitflag known_flags[RF_SIZE])
 {
 	int i, known_attacks, total_attacks, described_count, total_centidamage;
-	monster_sex_t msex = MON_SEX_NEUTER;
+	monster_sex_t msex;
 
 	assert(tb && race && lore);
 

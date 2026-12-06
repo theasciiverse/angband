@@ -57,7 +57,7 @@ AS_IF([test "x$wsetgid$with_private_dirs$with_no_install" != "xyes"],
 "
 	AC_MSG_ERROR([Please specify an installation method.])])
 
-AS_IF([test "x$with_no_install" = "x"],
+AS_IF([test "x$with_no_install" = "x" && test "x$enable_win" != "xyes"],
 	[echo "Note: You have chosen to compile for installation, with data files
     in standard locations. For development, you may wish to consider using
     --with-no-install which will leave the game to run from the directory
@@ -96,6 +96,8 @@ AC_HEADER_DIRENT
 AC_CHECK_HEADERS([fcntl.h])
 AC_HEADER_STDBOOL
 AC_CHECK_FUNCS([mkdir setresgid setegid stat])
+MY_CHECK_SIGACTION
+MY_CHECK_SIGPROCMASK
 
 dnl needed because h-basic.h checks for this define for autoconf support.
 CPPFLAGS="$CPPFLAGS -DHAVE_CONFIG_H"
@@ -248,6 +250,10 @@ AC_ARG_ENABLE(win,
 	[AS_HELP_STRING([--enable-win], [enable Windows frontend (default: disabled)])],
 	[enable_win=$enableval],
 	[enable_win=no])
+AC_ARG_ENABLE(xp-compat,
+	[AS_HELP_STRING([--enable-xp-compat], [with --enable-win, use the classic open file dialog so Windows XP is supported (default: disabled)])],
+	[enable_xp_compat=$enableval],
+	[enable_xp_compat=no])
 AC_ARG_ENABLE(test,
 	[AS_HELP_STRING([--enable-test], [enable test frontend (default: disabled)])],
 	[enable_test=$enableval],
@@ -298,18 +304,9 @@ AS_IF([test "$enable_curses" = "yes"],
 		AC_DEFINE(USE_GCU, 1, [Define to 1 if using the Curses frontend.])
 		CPPFLAGS="${CPPFLAGS} ${NCURSES_CFLAGS}"
 		LIBS="${LIBS} ${NCURSES_LIBS}"
-		MAINFILES="${MAINFILES} \$(GCUMAINFILES)"],
-		[AC_CHECK_LIB([ncursesw], [initscr], [
-			AC_DEFINE(USE_NCURSES, 1, [Define to 1 if NCurses is found.])
-			AC_DEFINE(USE_GCU, 1, [Define to 1 if using the Curses frontend.])
-			AC_DEFINE(_XOPEN_SOURCE_EXTENDED, 1, [Defined for systems that guard ncurses decls with _XOPEN_SOURCE_EXTENDED])
-			with_curses=yes
-			LIBS="${LIBS} -lncursesw"
-			MAINFILES="${MAINFILES} \$(GCUMAINFILES)"
-		])
-		AC_SEARCH_LIBS([keypad], [tinfow tinfo])])])
-
-AC_CHECK_FUNCS([mvwaddnwstr use_default_colors can_change_color])
+		MAINFILES="${MAINFILES} \$(GCUMAINFILES)"
+		AC_SEARCH_LIBS([keypad], [tinfow tinfo])
+		AC_CHECK_FUNCS([use_default_colors])])])
 
 dnl X11 checking
 with_x11=no
@@ -454,9 +451,11 @@ AS_IF([test "$enable_win" = "yes"],
 	AC_DEFINE(USE_WIN, 1, [Define to 1 if using the Windows interface.])
 	AC_DEFINE(SOUND, 1, [Define to 1 if including sound support.])
 	CPPFLAGS="${CPPFLAGS} -DWINDOWS -Iwin/include"
+	AS_IF([test "x$enable_xp_compat" = xyes],
+		[CPPFLAGS="${CPPFLAGS} -DFORCE_XP_COMPAT"])
 	CFLAGS="${CFLAGS} -static"
 	LDFLAGS="${LDFLAGS} -Lwin/lib"
-	LIBS="${LIBS} -mwindows -lwinmm -lzlib -llibpng -lmsimg32"
+	LIBS="${LIBS} -mwindows -lwinmm -lzlib -llibpng -lmsimg32 -lcomdlg32 -lshell32 -lole32 -luuid"
 	TEST_LIBS="${TEST_LIBS} -mwindows"
 	dnl Note complete replacement of all main files
 	MAINFILES="\$(WINMAINFILES)"])

@@ -606,7 +606,6 @@ void show_floor(struct object **floor_list, int floor_num, int mode,
 static item_tester tester_m;
 static region area = { 20, 1, -1, -2 };
 static struct object *selection;
-static const char *prompt;
 static char header[80];
 static int i1, i2;
 static int e1, e2;
@@ -1144,7 +1143,7 @@ static struct object *item_menu(cmd_code cmd, int prompt_size, int mode)
 	menu_iter menu_f = { get_item_tag, get_item_validity, get_item_display,
 						 get_item_action, 0 };
 	struct menu *m = menu_new(MN_SKIN_OBJECT, &menu_f);
-	ui_event evt = { 0 };
+	ui_event evt;
 	int ex_offset_ctr = 0;
 	int row, inscrip;
 	struct object *obj = NULL;
@@ -1349,7 +1348,6 @@ bool textui_get_item(struct object **choice, const char *pmt, const char *str,
 	item_mode = mode;
 	item_cmd = cmd;
 	tester_m = tester;
-	prompt = pmt;
 	allow_all = str ? false : true;
 
 	/* Object list display modes */
@@ -1531,9 +1529,6 @@ bool textui_get_item(struct object **choice, const char *pmt, const char *str,
 					}
 				}
 			}
-
-			/* Redraw */
-			player->upkeep->redraw |= (PR_INVEN | PR_EQUIP);
 
 			/* Redraw windows */
 			redraw_stuff(player);

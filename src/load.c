@@ -302,7 +302,7 @@ static bool rd_monster(struct chunk *c, struct monster *mon)
 		rd_byte(&mon->known_pstate.flags[j]);
 
 	for (j = 0; j < elem_max; j++)
-		rd_s16b(&mon->known_pstate.el_info[j].res_level);
+		rd_s16b(&mon->known_pstate.res_level[j]);
 
 	rd_u16b(&tmp16u);
 
@@ -399,10 +399,10 @@ int rd_randomizer(void)
 	/* for safety, make sure state_i < RAND_DEG */
 	state_i = state_i % RAND_DEG;
     
-	/* RNG variables */
-	rd_u32b(&z0);
-	rd_u32b(&z1);
-	rd_u32b(&z2);
+	/* NULL padding for compatibility with previous versions */
+	rd_u32b(&noop);
+	rd_u32b(&noop);
+	rd_u32b(&noop);
     
 	/* RNG state */
 	for (i = 0; i < RAND_DEG; i++)
@@ -761,6 +761,18 @@ int rd_player(void)
 	rd_s32b(&player->exp);
 	rd_u16b(&player->exp_frac);
 
+	/* Verify experience. */
+	if (player->max_exp < 0 || player->max_exp > PY_MAX_EXP) {
+		note(format("Invalid player maximum experience (%ld).\n",
+			(long)player->max_exp));
+		return -1;
+	}
+	if (player->exp < 0 || player->exp > player->max_exp) {
+		note(format("Invalid player experience (%ld).\n",
+			(long)player->exp));
+		return -1;
+	}
+
 	rd_s16b(&player->lev);
 
 	/* Verify player level */
@@ -798,7 +810,11 @@ int rd_player(void)
 	player->old_grid.y = tmp8u;
 	rd_byte(&tmp8u);
 	player->old_grid.x = tmp8u;
-	strip_bytes(4);
+	rd_u16b(&player->noise_falloff);
+	rd_byte(&tmp8u);
+	player->noise_grid.y = tmp8u;
+	rd_byte(&tmp8u);
+	player->noise_grid.x = tmp8u;
 	rd_byte(&player->skip_cmd_coercion);
 	rd_byte(&player->unignoring);
 	rd_s16b(&player->deep_descent);
@@ -980,7 +996,9 @@ int rd_misc(void)
 		if (randart_file_exists()) {
 			cleanup_parser(&artifact_parser);
 			activate_randart_file();
-			run_parser(&randart_parser);
+			if (run_parser(&randart_parser)) {
+				quit("Could not parse random artifacts.");
+			}
 		} else {
 			do_randart(seed_randart, true);
 		}
@@ -1240,8 +1258,12 @@ static int rd_stores_aux(rd_item_t rd_item_version)
 					&& obj->kind) {
 				if (store->feat == FEAT_HOME) {
 					home_carry(obj);
-				} else {
-					store_carry(store, obj);
+				} else if (!store_carry(store, obj, false)) {
+					if (obj->known) {
+						object_delete(NULL, NULL,
+							&obj->known);
+					}
+					object_delete(NULL, NULL, &obj);
 				}
 			} else {
 				if (obj->known) {

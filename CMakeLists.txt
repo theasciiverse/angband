@@ -21,6 +21,7 @@ option(SUPPORT_SPOIL_FRONTEND "Support for spoiler front end." ${SPOIL_DEFAULT})
 option(SUPPORT_STATS_FRONTEND "Support for statistics front end; requires sqlite3 development library." OFF)
 option(SUPPORT_TEST_FRONTEND "Support for test front end." OFF)
 option(SUPPORT_WINDOWS_FRONTEND "Support for windows front end." OFF)
+option(SUPPORT_XP_COMPAT "With the windows front end, use the classic open file dialog so that Windows XP is supported." OFF)
 option(SUPPORT_BUNDLED_PNG "Use bundled Windows PNG+Zlib (32-bit x86 only)" OFF)
 option(SUPPORT_STATIC_LINKING "Enable static linking where possible" OFF)
 option(SUPPORT_STATS_BACKEND "Enable backend support for statistics and related debugging commands.  Implied by SUPPORT_STATS_FRONTEND." OFF)
@@ -322,6 +323,7 @@ add_library(OurCoreLib OBJECT
         src/borg/borg-cave-util.c
         src/borg/borg-cave-view.c
         src/borg/borg-cave.c
+        src/borg/borg-commands.c
         src/borg/borg-danger.c
         src/borg/borg-escape.c
         src/borg/borg-fight-attack.c
@@ -415,9 +417,11 @@ add_executable(OurExecutable
         $<$<BOOL:${SUPPORT_SDL2_FRONTEND}>:src/main-sdl2.c>
         $<$<BOOL:${SUPPORT_SDL2_FRONTEND}>:src/sdl2/pui-ctrl.c>
         $<$<BOOL:${SUPPORT_SDL2_FRONTEND}>:src/sdl2/pui-dlg.c>
+        $<$<BOOL:${SUPPORT_SDL2_FRONTEND}>:src/sdl2/pui-foc.c>
         $<$<BOOL:${SUPPORT_SDL2_FRONTEND}>:src/sdl2/pui-misc.c>
         $<$<BOOL:${SUPPORT_WINDOWS_FRONTEND}>:${OUR_WINDOWS_RC}>
         $<$<BOOL:${SUPPORT_WINDOWS_FRONTEND}>:src/main-win.c>
+        $<$<BOOL:${SUPPORT_WINDOWS_FRONTEND}>:src/win/opendlg.c>
         $<$<BOOL:${SUPPORT_WINDOWS_FRONTEND}>:src/win/readdib.c>
         $<$<BOOL:${SUPPORT_WINDOWS_FRONTEND}>:src/win/readpng.c>
         $<$<BOOL:${SUPPORT_WINDOWS_FRONTEND}>:src/win/scrnshot.c>
@@ -471,7 +475,7 @@ if(SUPPORT_WINDOWS_FRONTEND)
     configure_windows_frontend(OurExecutable ${PNG_TARGET})
     configure_windows_frontend(OurCoreLib "")
     if(SUPPORT_BORG)
-        TARGET_COMPILE_DEFINITIONS(OurExecutable PRIVATE -D ALLOW_BORG)
+        target_compile_definitions(OurExecutable PRIVATE -D ALLOW_BORG)
     endif()
 endif()
 
@@ -502,9 +506,11 @@ endif()
 if(SUPPORT_STATS_BACKEND)
     include(src/cmake/macros/STATS_Backend.cmake)
     if(SUPPORT_STATS_FRONTEND)
-        configure_stats_backend(OurExecutable)
+        configure_stats_backend(OurExecutable NO)
+    else()
+        configure_stats_backend(OurExecutable YES)
     endif()
-    configure_stats_backend(OurCoreLib)
+    configure_stats_backend(OurCoreLib NO)
 endif()
 
 if(SUPPORT_TEST_FRONTEND)
@@ -605,23 +611,25 @@ if(BUILD_DOC)
         if(NOT (_DOC MATCHES "/$"))
             set(_DOC "${_DOC}/")
         endif()
-        set(_OUTDIR "${CMAKE_CURRENT_BINARY_DIR}/docs")
         unset(_COMMANDS)
         foreach(_X ${_FORMATS})
             # Strip out the format-specific subdirectory when transferring
             # so there's less nesting.  Works okay with only HTML output;
             # will there be name conflicts if multiple formats are used?
+            # Escape the generator expression to extract the executable's
+            # directory so it will not be expanded here but will be expanded
+            # in the add_custom_target() call below.
             list(
                 APPEND
                 _COMMANDS
                 "COMMAND" "${CMAKE_COMMAND}" "-E" "copy_directory"
                 "${_DOC}${_X}/"
-                "${_OUTDIR}"
+                "\$<TARGET_FILE_DIR:OurExecutable>/docs"
             )
         endforeach()
         add_custom_target(
             OurManualTransfer ALL
-            "${CMAKE_COMMAND}" "-E" "make_directory" "${_OUTDIR}"
+            "${CMAKE_COMMAND}" "-E" "make_directory" "$<TARGET_FILE_DIR:OurExecutable>/docs"
             ${_COMMANDS}
             VERBATIM
         )
@@ -812,6 +820,9 @@ if(SC_INSTALL)
         COMMENT "Copying needed files"
         VERBATIM
     )
+    if(${CMAKE_VERSION} VERSION_GREATER_EQUAL "3.15.0")
+        set_property(DIRECTORY APPEND PROPERTY ADDITIONAL_CLEAN_FILES "$<TARGET_FILE_DIR:OurExecutable>/lib")
+    endif()
 
     if(SUPPORT_WINDOWS_FRONTEND AND PNG_DLLS)
         # Transfer the packaged DLLs so there in the same directory as the
@@ -825,6 +836,9 @@ if(SC_INSTALL)
                     "$<TARGET_FILE_DIR:OurExecutable>"
                 COMMENT "Copying ${dll} to executable directory"
             )
+            if(${CMAKE_VERSION} VERSION_GREATER_EQUAL "3.15.0")
+                set_property(DIRECTORY APPEND PROPERTY ADDITIONAL_CLEAN_FILES "$<TARGET_FILE_DIR:OurExecutable>/${dll}")
+            endif()
         endforeach()
     endif()
 endif()
@@ -844,6 +858,7 @@ set(ANGBAND_TEST_CASE_SOURCES
     effects/info.c
     game/basic.c
     game/mage.c
+    game/status.c
     message/message.c
     monster/attack.c
     monster/desc.c
@@ -905,6 +920,7 @@ set(ANGBAND_TEST_CASE_SOURCES
     player/timed.c
     player/util.c
     trivial/trivial.c
+    z-bitflag/bitflag.c
     z-dice/dice.c
     z-expression/expression.c
     z-file/filename-index.c
@@ -928,17 +944,20 @@ if(SUPPORT_TEST_FRONTEND)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests"
             "$<TARGET_FILE_DIR:OurExecutable>/tests"
     )
+    add_custom_command(TARGET OurExecutable POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy
+            "${CMAKE_CURRENT_SOURCE_DIR}/run-tests"
+            "$<TARGET_FILE_DIR:OurExecutable>/run-tests"
+    )
+    add_custom_command(TARGET OurExecutable POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/run-test"
+            "$<TARGET_FILE_DIR:OurExecutable>/tests/run-test"
+    )
+    if(${CMAKE_VERSION} VERSION_GREATER_EQUAL "3.15.0")
+        set_property(DIRECTORY APPEND PROPERTY ADDITIONAL_CLEAN_FILES "$<TARGET_FILE_DIR:OurExecutable>/run-tests;$<TARGET_FILE_DIR:OurExecutable>/tests")
+    endif()
 endif()
-add_custom_command(TARGET OurExecutable POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy
-        "${CMAKE_CURRENT_SOURCE_DIR}/run-tests"
-        "$<TARGET_FILE_DIR:OurExecutable>/run-tests"
-)
-add_custom_command(TARGET OurExecutable POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/run-test"
-        "$<TARGET_FILE_DIR:OurExecutable>/tests/run-test"
-)
 
 # Set up target for running all tests.  Those (from tests in the source tree)
 # using the test front end will be run directly.  The unit tests will be
@@ -950,7 +969,7 @@ if((NOT CMAKE_CROSSCOMPILING) AND SUPPORT_TEST_FRONTEND)
         WORKING_DIRECTORY "$<TARGET_FILE_DIR:OurExecutable>")
     add_dependencies(alltests OurExecutable)
     if(SC_INSTALL)
-        ADD_DEPENDENCIES(alltests TransferLib)
+        add_dependencies(alltests TransferLib)
     endif()
 else()
     add_custom_target(alltests)
@@ -1030,7 +1049,7 @@ foreach(ANGBAND_TEST_CASE_SOURCE ${ANGBAND_TEST_CASE_SOURCES})
         ${ANGBAND_CORE_LINK_LIBRARIES}
     )
     if(SUPPORT_STATS_BACKEND)
-        configure_stats_backend(${ANGBAND_TEST_CASE_NAME})
+        configure_stats_backend(${ANGBAND_TEST_CASE_NAME} NO)
     endif()
     if(SUPPORT_SDL_SOUND)
         configure_sdl_sound(${ANGBAND_TEST_CASE_NAME} NO)

@@ -13,19 +13,20 @@ jobs:
     container: devkitpro/devkitarm
     steps:
       - name: Clone Project
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Extract Names from Makefile
         id: get_names
+        shell: bash
         run: |
-            progname=`sed -E -n -e 's/^[[:blank:]]*PROGNAME[[:blank:]]+=[[:blank:]]+//p' src/Makefile.src || tr ' #' '\t\t' | tail -1 | cut -f 1`
+            progname=`cd src && make -f Makefile.3ds print-executable-name | sed -En 's/^our-executable-name=//p'`
             echo "progname=$progname" >> $GITHUB_OUTPUT
 
       - name: Build Nintendo 3DS (3dsx)
         shell: bash
         run: |
           pushd src/
-          make -f Makefile.3ds -j$(nproc)
+          env CFLAGS="-Werror" make -f Makefile.3ds -j$(nproc)
           popd
 
       - name: Setup cxitool
@@ -36,7 +37,7 @@ jobs:
           pushd 3dstools/
           ./autogen.sh
           ./configure
-          make install
+          make -j$(nproc) install
           popd
 
       - name: Setup makerom 
@@ -45,8 +46,8 @@ jobs:
           apt-get update && apt-get install -y build-essential libmbedtls-dev liblzma-dev libyaml-dev
           git clone https://github.com/3DSGuy/Project_CTR/
           pushd Project_CTR/makerom
-          make deps
-          make
+          make -j$(nproc) deps
+          make -j$(nproc)
           cp -rv bin/makerom /usr/local/bin
           popd
 
@@ -57,11 +58,13 @@ jobs:
       - name: Build Nintendo 3DS (cia)
         shell: bash
         run: |
-          progname='${{ steps.get_names.outputs.progname }}'
-          procname=`echo "$progname" | head -c 8`
+          prog='${{ steps.get_names.outputs.progname }}'
+          procname=`echo "$prog" | head -c 8`
           pushd src/
-          cxitool --name "$procname" "$progname".3dsx "$progname".cxi
-          makerom -v -f cia -o $"progname".cia -target t -i "$progname".cxi:0:0 -ignoresign -icon src/nds/icon.smdh
+          test -e "$prog".3dsx
+          cxitool --name "$procname" --code=CTR-P-`echo "$procname" | tr [:lower:] [:upper:]` --tid=000400000616E600 "$prog".3dsx "$prog".cxi
+          makerom -v -f cia -o "$prog".cia -target t -i "$prog".cxi:0:0 -ignoresign -icon src/nds/icon.smdh
+          test -e "$prog".cia
           popd
 
   blocksds:
@@ -70,7 +73,7 @@ jobs:
     container: skylyrac/blocksds:slim-latest
     steps:
       - name: Clone Project
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Build
         shell: bash
@@ -85,7 +88,7 @@ jobs:
 #    container: devkitpro/devkitarm
 #    steps:
 #      - name: Clone Project
-#        uses: actions/checkout@v4
+#        uses: actions/checkout@v6
 
 #      - name: Build
 #        shell: bash

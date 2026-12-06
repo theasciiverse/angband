@@ -98,8 +98,10 @@ static void init_rune(void)
 		bool counted = false;
 		if (brands[i].name) {
 			for (j = 1; j < i; j++) {
-				if (streq(brands[i].name, brands[j].name)) {
+				if (brands[j].name && streq(brands[i].name,
+						brands[j].name)) {
 					counted = true;
+					break;
 				}
 			}
 			if (!counted) {
@@ -145,8 +147,10 @@ static void init_rune(void)
 		bool counted = false;
 		if (brands[i].name) {
 			for (j = 1; j < i; j++) {
-				if (streq(brands[i].name, brands[j].name)) {
+				if (brands[j].name && streq(brands[i].name,
+						brands[j].name)) {
 					counted = true;
+					break;
 				}
 			}
 			if (!counted) {
@@ -1195,7 +1199,7 @@ void player_know_object(struct player *p, struct object *obj)
 
 	/* Fully known objects have their known element and flag info set to 
 	 * match the actual info, rather than showing what elements and flags
-	 * the would be displaying if they had them */
+	 * they would be displaying if they had them */
 	if (object_fully_known(obj)) {
 		for (i = 0; i < ELEM_MAX; i++) {
 			obj->known->el_info[i].res_level = obj->el_info[i].res_level;
@@ -1820,14 +1824,12 @@ void object_learn_on_wield(struct player *p, struct object *obj)
 	char o_name[80];
 
 	assert(obj->known);
-	object_desc(o_name, sizeof(o_name), obj, ODESC_BASE, p);
 
 	/* Check the worn flag */
 	if (obj->known->notice & OBJ_NOTICE_WORN) {
 		return;
-	} else {
-		obj->known->notice |= OBJ_NOTICE_WORN;
 	}
+	obj->known->notice |= OBJ_NOTICE_WORN;
 
 	/* Worn means tried (for flavored wearables) */
 	object_flavor_tried(obj);
@@ -1844,6 +1846,7 @@ void object_learn_on_wield(struct player *p, struct object *obj)
 	}
 
 	/* Learn about obvious, previously unknown flags */
+	object_desc(o_name, sizeof(o_name), obj, ODESC_BASE, p);
 	object_flags(obj, f);
 	of_inter(f, obvious_mask);
 	for (flag = of_next(f, FLAG_START); flag != FLAG_END;
@@ -1888,26 +1891,22 @@ void object_learn_on_wield(struct player *p, struct object *obj)
 void shape_learn_on_assume(struct player *p, const char *name)
 {
 	bitflag f[OF_SIZE], obvious_mask[OF_SIZE];
-	int flag, element;
+	int flag;
 	struct player_shape *shape = lookup_player_shape(name);
 
-	/* Get the shape's obvious flags */
+	/* Get the flags that are not known yet. */
+	of_copy(f, p->obj_k->flags);
+	of_negate(f);
+
+	/* Intersect with the shape's obvious flags. */
+	of_inter(f, shape->flags);
 	create_obj_flag_mask(obvious_mask, true, OFID_WIELD, OFT_MAX);
-	of_copy(f, shape->flags);
 	of_inter(f, obvious_mask);
 
 	/* Learn flags */
 	for (flag = of_next(f, FLAG_START); flag != FLAG_END;
-		 flag = of_next(f, flag + 1)) {
-		equip_learn_flag(p, flag);
-	}
-
-	/* Learn elements */
-	for (element = 0; element < ELEM_MAX; element++) {
-		if (shape->el_info[element].res_level &&
-			!p->obj_k->el_info[element].res_level) {
-			equip_learn_element(p, element);
-		}
+			flag = of_next(f, flag + 1)) {
+		player_learn_rune(p, rune_index(RUNE_VAR_FLAG, flag), true);
 	}
 }
 
@@ -2076,7 +2075,7 @@ void equip_learn_on_melee_attack(struct player *p)
 
 
 /**
- * Learn a given object flag on wielded items.
+ * Learn a given object flag of wielded items or shape.
  *
  * \param p is the player
  * \param flag is the flag to notice
@@ -2115,10 +2114,16 @@ void equip_learn_flag(struct player *p, int flag)
 		/* Flag may be on a curse */
 		object_curses_find_flags(p, obj, f);
 	}
+
+	/* May learn from the shape. */
+	if (p->shape && of_has(p->shape->flags, flag)
+			&& !of_has(p->obj_k->flags, flag)) {
+		player_learn_rune(p, rune_index(RUNE_VAR_FLAG, flag), true);
+	}
 }
 
 /**
- * Learn the elemental resistance properties on wielded items.
+ * Learn the elemental resistance properties of wielded items or shape.
  *
  * \param p is the player
  * \param element is the element to notice
@@ -2156,6 +2161,13 @@ void equip_learn_element(struct player *p, int element)
 
 		/* Element may be on a curse */
 		object_curses_find_element(p, obj, element);
+	}
+
+	/* May learn from the shape. */
+	if (p->shape && p->shape->el_info[element].res_level
+			&& !p->obj_k->el_info[element].res_level) {
+		player_learn_rune(p, rune_index(RUNE_VAR_RESIST, element),
+			true);
 	}
 }
 
@@ -2207,6 +2219,16 @@ void equip_learn_after_time(struct player *p)
 			/* Objects not fully known yet get marked as having had a chance
 			 * to display all the timed flags */
 			of_union(obj->known->flags, timed_mask);
+		}
+	}
+
+	/* May learn from the shape */
+	if (p->shape) {
+		of_inter(timed_mask, p->shape->flags);
+		for (flag = of_next(timed_mask, FLAG_START); flag != FLAG_END;
+				flag = of_next(timed_mask, flag + 1)) {
+			player_learn_rune(p, rune_index(RUNE_VAR_FLAG, flag),
+				true);
 		}
 	}
 }

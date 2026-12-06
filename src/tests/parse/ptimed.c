@@ -431,14 +431,14 @@ static int test_grade0(void *state) {
 				sizeof(color));
 			if (one_in_(3)) {
 				for (j = 0; color[j]; ++j) {
-					if (isupper(color[j])) {
-						color[j] = tolower(color[j]);
+					if (isupper((unsigned char)color[j])) {
+						color[j] = tolower((unsigned char)color[j]);
 					}
 				}
 			} else if (one_in_(3)) {
 				for (j = 0; color[j]; ++j) {
-					if (islower(color[j])) {
-						color[j] = toupper(color[j]);
+					if (islower((unsigned char)color[j])) {
+						color[j] = toupper((unsigned char)color[j]);
 					}
 				}
 			}
@@ -976,6 +976,17 @@ static int test_flags0(void *state) {
 	r = parser_parse(p, "flags:NONSTACKING");
 	eq(r, PARSE_ERROR_NONE);
 	eq(ps->t->flags, TMD_FLAG_NONSTACKING);
+
+	/* Check that flags set on separate lines stack. */
+	r = parser_parse(p, "flags:COMPLETE_REST");
+	eq(r, PARSE_ERROR_NONE);
+	eq(ps->t->flags, TMD_FLAG_COMPLETE_REST | TMD_FLAG_NONSTACKING);
+
+	/* Check that multiple flags can be set on the same line. */
+	ps->t->flags = 0;
+	r = parser_parse(p, "flags:COMPLETE_REST | NONSTACKING");
+	eq(r, PARSE_ERROR_NONE);
+	eq(ps->t->flags, TMD_FLAG_COMPLETE_REST | TMD_FLAG_NONSTACKING);
 
 	ok;
 }

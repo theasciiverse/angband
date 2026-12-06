@@ -334,18 +334,22 @@ static void option_toggle_menu(const char *name, int page)
 	m->selections = selections;
 	m->flags = MN_DBL_TAP;
 
-	/* We add 10 onto the page amount to indicate we're at birth */
-	if (page == OPT_PAGE_BIRTH) {
+	/*
+	 * We add 2 * OPT_PAGE_MAX onto the page amount to indicate we're at
+	 * birth.
+	 */
+	if (page == OP_BIRTH) {
 		m->prompt = "You can only modify these options at character birth.";
 		m->cmd_keys = "";
 		m->flags = MN_NO_TAGS;
-	} else if (page == OPT_PAGE_BIRTH + 10 || page == OP_INTERFACE) {
+	} else if (page == OP_BIRTH + 2 * OPT_PAGE_MAX
+			|| page == OP_INTERFACE) {
 		m->prompt = "Set option (y/n/t), 's' to save, 'r' to restore, 'x' to reset";
 		m->cmd_keys = "YyNnTtSsRrXx";
 		/* Provide a context menu for equivalents to 's', 'r', .... */
 		m->context_hook = use_option_context_menu;
-		if (page == OPT_PAGE_BIRTH + 10) {
-			page -= 10;
+		if (page == OP_BIRTH + 2 * OPT_PAGE_MAX) {
+			page -= 2 * OPT_PAGE_MAX;
 		}
 	}
 
@@ -376,7 +380,7 @@ static void option_toggle_menu(const char *name, int page)
  */
 void do_cmd_options_birth(void)
 {
-	option_toggle_menu("Birth options", OPT_PAGE_BIRTH + 10);
+	option_toggle_menu("Birth options", OP_BIRTH + 2 * OPT_PAGE_MAX);
 }
 
 
@@ -511,6 +515,8 @@ static void do_cmd_options_win(const char *name, int row)
 				x = (x + ddx[d] + 8) % ANGBAND_TERM_MAX;
 				y = (y + ddy[d] + 16) % PW_MAX_FLAGS;
 			}
+		} else if (ke.type == EVT_ESCAPE || ke.type == EVT_DISCONNECT) {
+			break;
 		}
 	}
 
@@ -651,7 +657,8 @@ static void ui_keymap_create(const char *title, int row)
 
 		kp = inkey();
 
-		if (kp.code == '=') {
+		if (kp.code == '=' || (kp.code == ESCAPE
+				&& terms_disconnecting)) {
 			done = true;
 			continue;
 		}
@@ -971,7 +978,7 @@ static void colors_modify(const char *title, int row)
 		Term_xtra(TERM_XTRA_REACT, 0);
 
 		/* Redraw */
-		Term_redraw();
+		Term_redraw_all();
 	}
 }
 
@@ -1742,7 +1749,8 @@ static bool ignore_sval_menu_action(struct menu *m, const ui_event *event,
 	const ignore_choice *choice = menu_priv(m);
 
 	if (event->type == EVT_SELECT ||
-			(event->type == EVT_KBRD && tolower(event->key.code) == 't')) {
+			(event->type == EVT_KBRD
+			&& tolower((unsigned char)event->key.code) == 't')) {
 		struct object_kind *kind = choice[oid].kind;
 
 		/* Toggle the appropriate flag */

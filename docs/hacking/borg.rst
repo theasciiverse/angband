@@ -14,7 +14,7 @@ cyborg.
 
 The primary use of the Borg is entertainment. It is fun to watch the
 Borg play the game, and it can be amusing to see how it handles
-situations. It has been used to test the game and find bugs.
+situations. It has also been used to test the game and find bugs.
 
 Running The Borg
 ================
@@ -26,7 +26,7 @@ on its own save file, or on a copy of your save file.
 To run the Borg:
 
 1. Ensure Angband is compiled with borg support (this is controlled by
-   ``ALLOW_BORG``)
+   ``ALLOW_BORG``).  This is done by default in most distributions.
 2. Start or load a game
 3. Press ``^z`` (Ctrl-Z) to access the Borg command interface
 4. Press ``z`` to activate the Borg
@@ -50,80 +50,117 @@ Main Commands
 -------------
 
 ====== ========================================
-``a``  Display avoidances
-``c``  Toggle cheat flags
-``C``  List nasties
-``d``  Dump spell info
+``?``  Display Help
+``c``  Toggle cheat death flag
+``C``  List count of 'nasties'
 ``f``  Toggle flags
-``g``  Display grid feature
+``F``  Fear levels of current location
+``G``  Display selected grid Features
 ``h``  Borg_Has function
-``i``  Display grid info
-``k``  Display monster info
+``I``  Display selected grid Information
+``D``  Display selected grid Danger
 ``l``  Create a snapshot log file
-``m``  Money Scum
-``o``  Object Flags
+``m``  Map information
+``o``  Object Information
 ``p``  Borg Power
-``q``  Auto stop on level
-``r``  Restock Stores
+``P``  Level preparation information
 ``R``  Respawn Borg
 ``s``  Search mode
-``t``  Display object info
-``u``  Update the Borg
+``S``  Dump spell info
+``t``  Display targeting 
+``u``  Update the Borg's variables (as if taking zero steps)
 ``v``  Version stamp
-``w``  My Swap Weapon
+``w``  My Swap Weapon/Armor
 ``x``  Step the Borg
 ``y``  Last 75 steps
 ``z``  Activate the Borg
-``?``  List Borg commands
 ``!``  Time
-``#``  Display danger grid
-``%``  Display targeting flow
 ``$``  Reload borg.txt
 ``@``  Borg LOS
 ``^``  Flow Pathway
-``_``  Regional Fear info
-``;``  Display glyphs
-``1``  Change max depth
-``2``  Level prep info
-``3``  Feature of grid
+``0``  Borg stats (str/int etc)
+====== ========================================
+
+Map Information
+---------------
+
+After pressing ``m`` from the main borg interface you enter map information 
+display mode. This is map information as the borg understands it. The 
+following selections can be made.
+
+====== ========================================
+``a``  Avoidances - dangerous areas with level of danger.
+``f``  Features with subselection of which feature to show.
+``g``  Glyph locations
+``m``  Monsters
+``o``  Objects
 ====== ========================================
 
 Flag Commands
 -------------
 
 After pressing ``f`` from the main borg interface you enter flag toggle mode.
+You will be able to select any borg configuration and change its runtime value.
+
+
+Borg_has Commands
+-----------------
+
+After pressing ``h`` from the main borg interface you enter "has"
+display mode. These are things the borg has. The list is put in the games
+messages.
 
 ====== ========================================
-``b``  Stop when alert bell rings
-``c``  Self scum
-``k``  Stop when the borg wins
-``l``  Lunal mode
-``s``  Dump savefile at each level (autosave)
-``v``  Verbose mode
+``a``  Any
+``i``  Inventory
+``w``  Worn items
+``r``  Artifacts 
+``s``  Skills
 ====== ========================================
 
-Cheat Commands
---------------
 
-After pressing ``c`` from the main borg interface you enter cheat toggle mode.
+Search Mode
+-------------
 
-====== ========================================
-``d``  Toggle cheat death
-====== ========================================
+After pressing ``s`` from the main borg interface you enter a search string.
+If the borg sees that string in the messages it will stop.  Default is 
+"plain gold ring" for The One Ring.
+
+
 
 Customizing The Borg
 ====================
 
 The Borg's behavior is primarily configured through the ``borg.txt`` file.
 This allows for extensive customization of the Borg's decision-making without
-needing to recompile the game.
+needing to recompile the game. If you do not have a ``borg.txt`` file a 
+stripped down ``borg.txt`` will be generated when the borg is first started.
 
-A sample ``borg.txt`` file is provided in the ``src/borg`` directory of the
-source code. To use it, copy this file to the user preferences directory for
-your operating system, and then customize it.
+For source distributions a sample ``borg.txt`` file is provided in the 
+``src/borg`` directory of the source code. To use it, copy this file to the 
+user preferences directory for your operating system, and then customize it.
 
 - Windows: Copy ``src/borg/borg.txt`` to ``lib/user/borg.txt``
-- macOS/Linux: Copy ``src/borg/borg.txt`` to ``~/.angband/Angband/borg.txt``
+- Linux\Unix: Copy ``src/borg/borg.txt`` to ``~/.angband/Angband/borg.txt``
+- macOS with the Cocoa front end:: Copy ``src/borg/borg.txt`` to 
+  ``Documents/Angband`` within your home directory 
+
+If you are using a binary distribution of Angband, the default borg.txt file 
+needs to copied from the spot where it was put in the distribution for that
+platform.
+
+- Windows: the ``borg.txt`` file is already in the user preferences directory.
+- macOS with the Cocoa front end: ``borg.txt`` is included in the top level 
+  directory of the dmg file from which you installed the game.
+- Linux/Unix: the ``borg.txt`` may not have been included in the distribution
+  or it might be in ``/usr/share/doc/angband/borg.txt``.  If it is not found it
+  can be copied from the source distribution in ``src/borg/borg.txt`` or
+  downloaded from github.
+
+To download the ``borg.txt`` from github (https://github.com/angband/angband)
+select the ``<> Code`` tab.  Then select the ``src`` directory, the ``borg``
+subdirectory and download the ``borg.txt`` from there.  If you need an older 
+version use the ``History`` link for that file to find the correct version.
 
 Once copied, you can edit ``borg.txt`` to change the Borg's behavior. To apply
 changes while the game is running, use the ``$`` command from the Borg command
@@ -261,7 +298,7 @@ Via Flag Command
 
 1. Press ``^z`` to access the Borg command interface
 2. Press ``f`` to enter flag toggle mode
-3. Press ``v`` to toggle verbose mode on/off
+3. Select ``borg_verbose`` to toggle verbose mode on/off
 
 Via Configuration
 *****************

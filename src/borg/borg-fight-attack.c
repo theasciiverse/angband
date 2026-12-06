@@ -41,6 +41,7 @@
 #include "borg-item-val.h"
 #include "borg-item.h"
 #include "borg-projection.h"
+#include "borg-think-dungeon-util.h"
 #include "borg-trait.h"
 #include "borg-update.h"
 #include "borg.h"
@@ -130,7 +131,12 @@ static int borg_thrust_damage_one(int i)
     mult = 1;
 
     if (((borg.trait[BI_WS_ANIMAL]) && (rf_has(r_ptr->flags, RF_ANIMAL)))
-        || ((borg.trait[BI_WS_EVIL]) && (rf_has(r_ptr->flags, RF_EVIL))))
+        || ((borg.trait[BI_WS_EVIL]) && (rf_has(r_ptr->flags, RF_EVIL)))
+        || ((borg.trait[BI_WB_ACID2]) && !(rf_has(r_ptr->flags, RF_IM_ACID)))
+        || ((borg.trait[BI_WB_FIRE2]) && !(rf_has(r_ptr->flags, RF_IM_FIRE)))
+        || ((borg.trait[BI_WB_COLD2]) && !(rf_has(r_ptr->flags, RF_IM_COLD)))
+        || ((borg.trait[BI_WB_POIS2]) && !(rf_has(r_ptr->flags, RF_IM_POIS)))
+        || ((borg.trait[BI_WB_ELEC2]) && !(rf_has(r_ptr->flags, RF_IM_ELEC))))
         mult = 2;
     if (((borg.trait[BI_WS_UNDEAD]) && (rf_has(r_ptr->flags, RF_UNDEAD)))
         || ((borg.trait[BI_WS_DEMON]) && (rf_has(r_ptr->flags, RF_DEMON)))
@@ -138,11 +144,11 @@ static int borg_thrust_damage_one(int i)
         || ((borg.trait[BI_WS_TROLL]) && (rf_has(r_ptr->flags, RF_TROLL)))
         || ((borg.trait[BI_WS_GIANT]) && (rf_has(r_ptr->flags, RF_GIANT)))
         || ((borg.trait[BI_WS_DRAGON]) && (rf_has(r_ptr->flags, RF_DRAGON)))
-        || ((borg.trait[BI_WB_ACID]) && !(rf_has(r_ptr->flags, RF_IM_ACID)))
-        || ((borg.trait[BI_WB_FIRE]) && !(rf_has(r_ptr->flags, RF_IM_FIRE)))
-        || ((borg.trait[BI_WB_COLD]) && !(rf_has(r_ptr->flags, RF_IM_COLD)))
-        || ((borg.trait[BI_WB_POIS]) && !(rf_has(r_ptr->flags, RF_IM_POIS)))
-        || ((borg.trait[BI_WB_ELEC]) && !(rf_has(r_ptr->flags, RF_IM_ELEC))))
+        || ((borg.trait[BI_WB_ACID3]) && !(rf_has(r_ptr->flags, RF_IM_ACID)))
+        || ((borg.trait[BI_WB_FIRE3]) && !(rf_has(r_ptr->flags, RF_IM_FIRE)))
+        || ((borg.trait[BI_WB_COLD3]) && !(rf_has(r_ptr->flags, RF_IM_COLD)))
+        || ((borg.trait[BI_WB_POIS3]) && !(rf_has(r_ptr->flags, RF_IM_POIS)))
+        || ((borg.trait[BI_WB_ELEC3]) && !(rf_has(r_ptr->flags, RF_IM_ELEC))))
         mult = 3;
     if (((borg.trait[BI_WK_UNDEAD]) && (rf_has(r_ptr->flags, RF_UNDEAD)))
         || ((borg.trait[BI_WK_DEMON]) && (rf_has(r_ptr->flags, RF_DEMON)))
@@ -311,7 +317,7 @@ static int borg_attack_aux_thrust(void)
             /* Calculate danger */
             p = borg_danger_one_kill(y, x, 1, ag->kill, true, true);
 
-            if (p > avoidance * 2)
+            if (p > borg.avoidance * 2)
                 continue;
         }
 
@@ -505,7 +511,7 @@ static int borg_launch_damage_one(int i, int dam, int typ, int ammo_location)
 
     /* Pure damage */
     case BORG_ATTACK_MANA:
-        if (borg_fighting_unique && borg.has[kv_potion_restore_mana] > 3)
+        if (borg.near.unique && borg.has[kv_potion_restore_mana] > 3)
             dam *= 2;
         break;
 
@@ -781,11 +787,11 @@ static int borg_launch_damage_one(int i, int dam, int typ, int ammo_location)
                 dam = -9999;
 
             /* I am sitting pretty in an AS-Corridor */
-            else if (borg_as_position)
+            else if (borg.status.anti_summon)
                 dam = -9999;
 
             /* If this unique is causing the danger, get rid of it */
-            else if (dam > avoidance * 13 / 10 && borg.trait[BI_CDEPTH] <= 98) {
+            else if (dam > borg.avoidance * 13 / 10 && borg.trait[BI_CDEPTH] <= 98) {
                 /* get rid of this unique by storing his info */
                 borg_tp_other_index[borg_tp_other_n] = i;
                 borg_tp_other_y[borg_tp_other_n]     = kill->pos.y;
@@ -794,7 +800,7 @@ static int borg_launch_damage_one(int i, int dam, int typ, int ammo_location)
             }
 
             /* If fighting multiple uniques, get rid of one */
-            else if (borg_fighting_unique >= 2 && borg_fighting_unique <= 8) {
+            else if (borg.near.unique >= 2 && borg.near.unique <= 8) {
                 /* get rid of one unique or both if they are in a beam-line */
                 borg_tp_other_index[borg_tp_other_n] = i;
                 borg_tp_other_y[borg_tp_other_n]     = kill->pos.y;
@@ -812,7 +818,7 @@ static int borg_launch_damage_one(int i, int dam, int typ, int ammo_location)
 
             }
             /* Unique in a vault, get rid of it, clean vault */
-            else if (vault_on_level) {
+            else if (borg.status.vault) {
                 /* Scan grids adjacent to monster */
                 for (ii = 0; ii < 8; ii++) {
                     x = kill->pos.x + ddx_ddd[ii];
@@ -878,7 +884,7 @@ static int borg_launch_damage_one(int i, int dam, int typ, int ammo_location)
         }
 
         /* If the borg is not in a good position, do it */
-        if (morgoth_on_level && !borg_morgoth_position) {
+        if (borg.near.morgoth && !borg.morgoth_position) {
             /* get rid of this one by storing his info */
             borg_tp_other_index[borg_tp_other_n] = i;
             borg_tp_other_y[borg_tp_other_n]     = kill->pos.y;
@@ -1046,7 +1052,7 @@ static int borg_launch_damage_one(int i, int dam, int typ, int ammo_location)
             break;
         dam = borg_danger_one_kill(borg.c.y, borg.c.x, 2, i, true, true);
         /* don't bother unless he is a scary monster */
-        if ((dam < avoidance * 2) && !kill->afraid)
+        if ((dam < borg.avoidance * 2) && !kill->afraid)
             dam = 0;
         break;
 
@@ -1114,7 +1120,7 @@ static int borg_launch_damage_one(int i, int dam, int typ, int ammo_location)
 		if (rf_has(r_ptr->flags, RF_IM_ELEC))
 			dam = 0;
         /* don't let lightning strike pass through unknown squares */
-		else if (!borg_projectable_pure(borg.c.y, borg.c.x, kill->pos.y, 
+		else if (!borg_projectable_pure(borg.c.y, borg.c.x, kill->pos.y,
             kill->pos.x))
 			dam = 0;
 		break;
@@ -1123,7 +1129,7 @@ static int borg_launch_damage_one(int i, int dam, int typ, int ammo_location)
     /* use Missiles on certain types of monsters */
     if ((borg.trait[BI_CDEPTH] >= 1)
         && (borg_danger_one_kill(kill->pos.y, kill->pos.x, 1, i, true, true)
-                > avoidance * 2 / 10
+                > borg.avoidance * 2 / 10
             || ((r_ptr->friends || r_ptr->friends_base) /* monster has friends*/
                 && kill->level >= borg.trait[BI_CLEVEL] - 5 /* close levels */)
             || kill->ranged_attack /* monster has a ranged attack */
@@ -1238,7 +1244,7 @@ static int borg_launch_bolt_aux_hack(int i, int dam, int typ, int ammo_location)
         return 0;
 
     /* Require current knowledge */
-    if (kill->when < borg_t - 2)
+    if (borg_timer(kill->when) > 2)
         return 0;
 
     /* Acquire location */
@@ -1307,7 +1313,7 @@ static int borg_launch_bolt_aux_hack(int i, int dam, int typ, int ammo_location)
     /* Avoid waking most "hard" sleeping monsters
      * !FIX !TODO: Combine similar checks in one place
      */
-    if (!kill->awake && (p2 > avoidance / 2) && (d < kill->power)
+    if (!kill->awake && (p2 > borg.avoidance / 2) && (d < kill->power)
         && !borg.munchkin_mode) {
         return (-999);
     }
@@ -1344,7 +1350,7 @@ static int borg_launch_bolt_aux_hack(int i, int dam, int typ, int ammo_location)
 static int borg_launch_destroy_stuff(borg_grid *ag, int typ)
 {
     struct borg_take *take = &borg_takes[ag->take];
-    struct object_kind *k_ptr = take->kind;
+    struct object_kind *k_ptr = &k_info[take->kidx];
 
     switch (typ) {
     case BORG_ATTACK_ACID:
@@ -1552,7 +1558,7 @@ static int borg_launch_bolt_at_location(
                     else
                         return n;
                 }
-            } 
+            }
 
             /* Stop at unseen walls */
             /* We just shot and missed, this is our next shot */
@@ -1576,7 +1582,7 @@ static int borg_launch_bolt_at_location(
                 && !borg_detect_wall[q_y + 1][q_x + 0]
                 && !borg_detect_wall[q_y + 1][q_x + 1]
                 && borg_fear_region[borg.c.y / 11][borg.c.x / 11]
-                < avoidance / 20) {
+                < borg.avoidance / 20) {
 
                 /* Stop at unknown grids (see above) */
                 /* note if beam, dispel, this is the end of the beam */
@@ -1658,7 +1664,7 @@ static int borg_launch_bolt_at_location(
             /* probable damage int was just changed by b_l_b_a_h*/
 
             /* check destroyed stuff. */
-            if (ag->take && borg_takes[ag->take].kind)
+            if (ag->take && borg_takes[ag->take].kidx)
                 n -= borg_launch_destroy_stuff(ag, typ);
         }
     }
@@ -1808,7 +1814,7 @@ int borg_launch_bolt(int rad, int dam, int typ, int max, int ammo_location)
 
 /*
  * Determine the "reward" of launching an arc/spray/cone at a location
- * 
+ *
  * This code is copied from borg_launch_bolt_at_location
  * both need to be optimized for shared code !FIX
  *
@@ -1913,7 +1919,7 @@ static int borg_launch_arc_at_location(
                     && !borg_detect_wall[q_y + 1][q_x + 0]
                     && !borg_detect_wall[q_y + 1][q_x + 1]
                     && borg_fear_region[borg.c.y / 11][borg.c.x / 11]
-                    < avoidance / 20) {
+                    < borg.avoidance / 20) {
                     break;
                 }
             }
@@ -1984,7 +1990,7 @@ static int borg_launch_arc_at_location(
                 /* Collect damage, lowered by distance */
                 n += borg_launch_bolt_aux_hack(ag->kill, dam / (r + 1), typ, 0);
 
-            if (ag->take && borg_takes[ag->take].kind) 
+            if (ag->take && borg_takes[ag->take].kidx)
                 n -= borg_launch_destroy_stuff(ag, typ);
         }
     }
@@ -2168,10 +2174,19 @@ int borg_attack_aux_launch(void)
  */
 static int borg_attack_aux_rest(void)
 {
-    int  i;
-    bool resting_is_good = false;
+    int         i;
+    int         my_danger;
 
-    int my_danger        = borg_danger(borg.c.y, borg.c.x, 1, false, false);
+    /* don't wait twice in a row */
+    /* this is only checked and reset here which means if something else is */
+    /* done before trying an attack this won't get reset. While not perfect */
+    /* that should be fine */
+    if (borg_simulate && borg.goal.waiting) {
+        borg.goal.waiting = false;
+        return 0;
+    }
+
+    my_danger = borg_danger(borg.c.y, borg.c.x, 1, false, false);
 
     /* Examine all the monsters */
     for (i = 1; i < borg_kills_nxt; i++) {
@@ -2209,7 +2224,7 @@ static int borg_attack_aux_rest(void)
             continue;
 
         /* need to have seen it recently */
-        if (borg_t - kill->when > 10)
+        if (borg_timer(kill->when) > 10)
             continue;
 
         /* Skip monsters that dont chase */
@@ -2218,6 +2233,10 @@ static int borg_attack_aux_rest(void)
 
         /* Monster better not be faster than me */
         if (kill->speed - borg.trait[BI_SPEED] >= 5)
+            continue;
+
+        /* Monster can't have a status that prevents approach */
+        if (kill->afraid || kill->confused || kill->stunned)
             continue;
 
         /* Should be flowing towards the monster */
@@ -2232,12 +2251,11 @@ static int borg_attack_aux_rest(void)
         if (my_danger > borg.trait[BI_CURHP])
             continue;
 
-        /* Should be a good idea to wait for monster here. */
-        resting_is_good = true;
+        break;
     }
 
     /* Not a good idea */
-    if (resting_is_good == false)
+    if (i >= borg_kills_nxt)
         return 0;
 
     /* Return some value for this rest */
@@ -2246,9 +2264,9 @@ static int borg_attack_aux_rest(void)
 
     /* Rest */
     borg_keypress(',');
-    borg_note(
-        format("# Resting on grid (%d, %d), waiting for monster to approach.",
-            borg.c.y, borg.c.x));
+    borg_note(format("# Waiting for monster '%s' to approach.",
+        r_info[borg_kills[i].r_idx].name));
+    borg.goal.waiting = true;
 
     /* All done */
     return 1;
@@ -2303,7 +2321,7 @@ static int borg_attack_aux_object(void)
 
         /* Save last flasks for fuel, if needed */
         if (item->tval == TV_FLASK
-            && (borg.trait[BI_AFUEL] <= 1 && !borg_fighting_unique))
+            && (borg.trait[BI_AFUEL] <= 1 && !borg.near.unique))
             continue;
 
         /* Dont throw wands or rods */
@@ -2373,8 +2391,8 @@ static int borg_attack_aux_object(void)
  *
  * Take into account the failure rate of spells/objects/etc.  XXX XXX XXX
  */
-int borg_attack_aux_spell_bolt(
-    const enum borg_spells spell, int rad, int dam, int typ, int max_range, bool is_arc)
+int borg_attack_aux_spell_bolt(const enum borg_spells spell, int rad, int dam,
+    int typ, int max_range, bool is_arc)
 {
     int b_n;
     int penalty = 0;
@@ -2400,7 +2418,7 @@ int borg_attack_aux_spell_bolt(
         return 0;
 
     /* Require ability (right now) */
-    if (!borg_spell_okay_fail(spell, (borg_fighting_unique ? 40 : 25)))
+    if (!borg_spell_okay_fail(spell, (borg.near.unique ? 40 : 25)))
         return 0;
 
     /* Choose optimal location */
@@ -2534,7 +2552,7 @@ static int borg_attack_aux_spell_bolt_reserve(
         return 0;
 
     /* Must be dangerous */
-    if (borg_danger(borg.c.y, borg.c.x, 1, true, false) < avoidance * 2)
+    if (borg_danger(borg.c.y, borg.c.x, 1, true, false) < borg.avoidance * 2)
         return 0;
 
     /* Find the monster */
@@ -2854,7 +2872,7 @@ static int borg_attack_aux_wand_bolt(
         /* check the danger */
         if (b_n > 0
             && borg_danger(borg.c.y, borg.c.x, 1, true, false)
-                   >= (avoidance * 7 / 10)) {
+                   >= (borg.avoidance * 7 / 10)) {
             /* make the wand appear deadly */
             b_n = 999;
 
@@ -3179,7 +3197,7 @@ static int borg_attack_aux_whirlwind_attack(void)
 
     /* Can I do it */
     if (!borg_spell_okay_fail(
-            WHIRLWIND_ATTACK, (borg_fighting_unique ? 40 : 25)))
+            WHIRLWIND_ATTACK, (borg.near.unique ? 40 : 25)))
         return 0;
 
     /* int original_danger = borg_danger(borg.c.y, borg.c.x, 1, false, false);
@@ -3216,7 +3234,7 @@ static int borg_attack_aux_whirlwind_attack(void)
             /* Calculate danger */
             p = borg_danger_one_kill(y, x, 1, ag->kill, true, true);
 
-            if (p > avoidance * 2)
+            if (p > borg.avoidance * 2)
                 continue;
         }
 
@@ -3265,7 +3283,7 @@ static int borg_attack_aux_leap_into_battle(void)
 
     /* Can I do it */
     if (!borg_spell_okay_fail(
-            LEAP_INTO_BATTLE, (borg_fighting_unique ? 40 : 25)))
+            LEAP_INTO_BATTLE, (borg.near.unique ? 40 : 25)))
         return 0;
 
     /* Too afraid to attack */
@@ -3314,7 +3332,7 @@ static int borg_attack_aux_leap_into_battle(void)
             /* Calculate danger */
             p = borg_danger_one_kill(y, x, 1, ag->kill, true, true);
 
-            if (p > avoidance * 2)
+            if (p > borg.avoidance * 2)
                 continue;
         }
 
@@ -3398,7 +3416,7 @@ static int borg_attack_aux_maim_foe(void)
         return 0;
 
     /* Can I do it */
-    if (!borg_spell_okay_fail(MAIM_FOE, (borg_fighting_unique ? 40 : 25)))
+    if (!borg_spell_okay_fail(MAIM_FOE, (borg.near.unique ? 40 : 25)))
         return 0;
 
     blows = borg.trait[BI_CLEVEL] / 15;
@@ -3434,7 +3452,7 @@ static int borg_attack_aux_maim_foe(void)
             /* Calculate danger */
             p = borg_danger_one_kill(y, x, 1, ag->kill, true, true);
 
-            if (p > avoidance * 2)
+            if (p > borg.avoidance * 2)
                 continue;
         }
 
@@ -3504,7 +3522,7 @@ static int borg_attack_aux_vampire_strike(void)
     borg_kill *kill;
 
     /* Can I do it */
-    if (!borg_spell_okay_fail(VAMPIRE_STRIKE, (borg_fighting_unique ? 40 : 25)))
+    if (!borg_spell_okay_fail(VAMPIRE_STRIKE, (borg.near.unique ? 40 : 25)))
         return 0;
 
     /* Examine possible destinations */
@@ -3546,7 +3564,7 @@ static int borg_attack_aux_vampire_strike(void)
             y2 = borg_temp_y[b_i] + o_y;
 
             ag = &borg_grids[y2][x2];
-            if (!ag->kill && ag->feat == FEAT_FLOOR 
+            if (!ag->kill && ag->feat == FEAT_FLOOR
                 && !ag->web
                 && !ag->glyph
                 && (y2 != borg.c.y || x2 != borg.c.x))
@@ -3584,7 +3602,7 @@ static int borg_attack_aux_vampire_strike(void)
         /* Calculate danger */
         p = borg_danger_one_kill(y, x, 1, ag->kill, true, true);
 
-        if (p > avoidance * 2) 
+        if (p > borg.avoidance * 2)
             return 0;
     }
 
@@ -3973,7 +3991,7 @@ int borg_calculate_attack_effectiveness(int attack_type)
             ELECTRIC_ARC, rad, dam, BORG_ATTACK_ELEC, borg.trait[BI_CLEVEL], false));
 
     case BF_SPELL_ACID_SPRAY:
-        rad = 60; 
+        rad = 60;
         dam = ((borg.trait[BI_CLEVEL] / 2) * (8 + 1)) / 2;
         return (borg_attack_aux_spell_bolt(
             ACID_SPRAY, rad, dam, BORG_ATTACK_ACID, 10, true));
@@ -4033,12 +4051,12 @@ int borg_calculate_attack_effectiveness(int attack_type)
         return (borg_attack_aux_spell_bolt(
             SPEAR_OF_OROME, rad, dam, BORG_ATTACK_HOLY_ORB, z_info->max_range, false));
 
-    /* spell -- Light of Manw(e + diaresis) */
-    case BF_SPELL_LIGHT_OF_MANWE:
+    /* spell -- Light of Varda */
+    case BF_SPELL_LIGHT_OF_VARDA:
         rad = 0;
         dam = borg.trait[BI_CLEVEL] * 5 + 100;
         return (borg_attack_aux_spell_bolt(
-            LIGHT_OF_MANWE, rad, dam, BORG_ATTACK_LIGHT, z_info->max_range, false));
+            LIGHT_OF_VARDA, rad, dam, BORG_ATTACK_LIGHT, z_info->max_range, false));
 
     /* spell -- Nether Bolt */
     case BF_SPELL_NETHER_BOLT:
@@ -5172,7 +5190,7 @@ bool borg_attack(bool boosted_bravery)
             continue;
 
         /* Require current knowledge */
-        if (kill->when < borg_t - 2)
+        if (borg_timer(kill->when) > 2)
             continue;
 
         /* Ignore multiplying monsters and when fleeing from scaries*/
@@ -5199,15 +5217,15 @@ bool borg_attack(bool boosted_bravery)
             adjacent_monster = true;
 
         /* no attacking most scaryguys, try to get off the level */
-        if (scaryguy_on_level) {
+        if (borg.mon.scary) {
             /* probably Grip or Fang. */
             if (strstr(r_ptr->name, "Grip") || strstr(r_ptr->name, "Fang")) {
                 /* Try to fight Grip and Fang. */
             } else if (borg.trait[BI_CDEPTH] <= 5 && borg.trait[BI_CDEPTH] != 0
                        && (rf_has(r_info[kill->r_idx].flags, RF_MULTIPLY))) {
                 /* Try to fight single worms and mice. */
-            } else if (borg_t - borg_began >= 2000
-                       || borg_time_town + (borg_t - borg_began) >= 3000) {
+            } else if (borg_timer(borg.time.level) >= 2000
+                       || (borg_timer(borg.time.town)) >= 3000) {
                 /* Try to fight been there too long. */
             } else if (boosted_bravery || borg.no_retreat >= 1
                        || borg.goal.recalling || borg.goal.descending) {

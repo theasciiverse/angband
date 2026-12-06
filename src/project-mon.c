@@ -90,11 +90,15 @@ void thrust_away(struct loc centre, struct loc target, int grids_away)
 	int i, d, first_d;
 	int angle;
 
-	/* Determine where target is in relation to caster, extend. */
+	/*
+	 * Find the angle (/2) of the line from the centre to target.
+	 * When the centre and target coincide, choose a random angle.
+	 */
 	grid = loc_sum(loc_diff(target, centre), loc(20, 20));
-
-	/* Find the angle (/2) of the line from caster to target. */
 	angle = get_angle_to_grid[grid.y][grid.x];
+	if (angle == 255) {
+		angle = (randint0(8) * 45) / 2;
+	}
 
 	/* Start at the target grid. */
 	grid = target;
@@ -238,6 +242,7 @@ void thrust_away(struct loc centre, struct loc target, int grids_away)
 
 typedef struct project_monster_handler_context_s {
 	const struct source origin;
+	const struct loc centre;
 	const int r;
 	const struct loc grid;
 	int dam;
@@ -275,7 +280,10 @@ static int adjust_radius(project_monster_handler_context_t *context, int amount)
  */
 static void project_monster_resist_element(project_monster_handler_context_t *context, int flag, int factor)
 {
-	if (context->seen) rf_on(context->lore->flags, flag);
+	if (context->seen) {
+		lore_learn_flag(context->lore, player, context->mon->race,
+			flag);
+	}
 	if (rf_has(context->mon->race->flags, flag)) {
 		context->hurt_msg = MON_MSG_RESIST_A_LOT;
 		context->dam /= factor;
@@ -298,7 +306,10 @@ static void project_monster_resist_element(project_monster_handler_context_t *co
  */
 static void project_monster_resist_other(project_monster_handler_context_t *context, int flag, int factor, bool reduce, enum mon_messages msg)
 {
-	if (context->seen) rf_on(context->lore->flags, flag);
+	if (context->seen) {
+		lore_learn_flag(context->lore, player, context->mon->race,
+			flag);
+	}
 	if (rf_has(context->mon->race->flags, flag)) {
 		context->hurt_msg = msg;
 		context->dam *= factor;
@@ -326,8 +337,8 @@ static void project_monster_resist_other(project_monster_handler_context_t *cont
 static void project_monster_hurt_immune(project_monster_handler_context_t *context, int hurt_flag, int imm_flag, int hurt_factor, int imm_factor, enum mon_messages hurt_msg, enum mon_messages die_msg)
 {
 	if (context->seen) {
-		rf_on(context->lore->flags, imm_flag);
-		rf_on(context->lore->flags, hurt_flag);
+		lore_learn_flags(context->lore, player, context->mon->race,
+			imm_flag, hurt_flag, RF_MAX);
 	}
 
 	if (rf_has(context->mon->race->flags, imm_flag)) {
@@ -354,7 +365,10 @@ static void project_monster_hurt_immune(project_monster_handler_context_t *conte
  */
 static void project_monster_hurt_only(project_monster_handler_context_t *context, int flag, enum mon_messages hurt_msg, enum mon_messages die_msg)
 {
-	if (context->seen) rf_on(context->lore->flags, flag);
+	if (context->seen) {
+		lore_learn_flag(context->lore, player, context->mon->race,
+			flag);
+	}
 
 	if (rf_has(context->mon->race->flags, flag)) {
 		context->hurt_msg = hurt_msg;
@@ -380,8 +394,10 @@ static void project_monster_breath(project_monster_handler_context_t *context, i
 {
 	if (rsf_has(context->mon->race->spell_flags, flag)) {
 		/* Learn about breathers through resistance */
-		if (context->seen) rsf_on(context->lore->spell_flags, flag);
-
+		if (context->seen) {
+			lore_learn_spell(context->lore, player,
+				context->mon->race, flag, false);
+		}
 		context->hurt_msg = MON_MSG_RESIST;
 		context->dam *= factor;
 		context->dam /= randint1(6) + 6;
@@ -400,7 +416,10 @@ static void project_monster_breath(project_monster_handler_context_t *context, i
  */
 static void project_monster_teleport_away(project_monster_handler_context_t *context, int flag)
 {
-	if (context->seen) rf_on(context->lore->flags, flag);
+	if (context->seen) {
+		lore_learn_flag(context->lore, player, context->mon->race,
+			flag);
+	}
 
 	if (rf_has(context->mon->race->flags, flag)) {
 		context->teleport_distance = context->dam;
@@ -426,7 +445,10 @@ static void project_monster_teleport_away(project_monster_handler_context_t *con
  */
 static void project_monster_scare(project_monster_handler_context_t *context, int flag)
 {
-	if (context->seen) rf_on(context->lore->flags, flag);
+	if (context->seen) {
+		lore_learn_flag(context->lore, player, context->mon->race,
+			flag);
+	}
 
 	if (rf_has(context->mon->race->flags, flag)) {
 		context->mon_timed[MON_TMD_FEAR] =
@@ -453,7 +475,10 @@ static void project_monster_scare(project_monster_handler_context_t *context, in
  */
 static void project_monster_dispel(project_monster_handler_context_t *context, int flag)
 {
-	if (context->seen) rf_on(context->lore->flags, flag);
+	if (context->seen) {
+		lore_learn_flag(context->lore, player, context->mon->race,
+			flag);
+	}
 
 	if (rf_has(context->mon->race->flags, flag)) {
 		context->hurt_msg = MON_MSG_SHUDDER;
@@ -479,7 +504,10 @@ static void project_monster_dispel(project_monster_handler_context_t *context, i
  */
 static void project_monster_sleep(project_monster_handler_context_t *context, int flag)
 {
-	if (context->seen && flag) rf_on(context->lore->flags, flag);
+	if (context->seen && flag) {
+		lore_learn_flag(context->lore, player, context->mon->race,
+			flag);
+	}
 
 	if (flag && !rf_has(context->mon->race->flags, flag)) {
 		context->skipped = true;
@@ -528,11 +556,17 @@ static void project_monster_handler_POIS(project_monster_handler_context_t *cont
 /* Light -- opposite of Dark */
 static void project_monster_handler_LIGHT(project_monster_handler_context_t *context)
 {
-	if (context->seen) rf_on(context->lore->flags, RF_HURT_LIGHT);
+	if (context->seen) {
+		lore_learn_flag(context->lore, player, context->mon->race,
+			RF_HURT_LIGHT);
+	}
 
 	if (rsf_has(context->mon->race->spell_flags, RSF_BR_LIGHT)) {
 		/* Learn about breathers through resistance */
-		if (context->seen) rsf_on(context->lore->spell_flags, RSF_BR_LIGHT);
+		if (context->seen) {
+			lore_learn_spell(context->lore, player,
+				context->mon->race, RSF_BR_LIGHT, false);
+		}
 
 		context->hurt_msg = MON_MSG_RESIST;
 		context->dam *= 2;
@@ -587,19 +621,21 @@ static void project_monster_handler_NETHER(project_monster_handler_context_t *co
 	/* Update the lore */
 	if (context->seen) {
 		/* Acquire knowledge of undead type and nether resistance */
-		rf_on(context->lore->flags, RF_UNDEAD);
-		rf_on(context->lore->flags, RF_IM_NETHER);
+		lore_learn_flags(context->lore, player, context->mon->race,
+			RF_UNDEAD, RF_IM_NETHER, RF_MAX);
 
 		/* If it isn't undead, acquire extra knowledge */
 		if (!rf_has(context->mon->race->flags, RF_UNDEAD)) {
 			/* Learn this creature breathes nether if true */
 			if (rsf_has(context->mon->race->spell_flags, RSF_BR_NETH)) {
-				rsf_on(context->lore->spell_flags, RSF_BR_NETH);
+				lore_learn_spell(context->lore, player,
+					context->mon->race, RSF_BR_NETH, false);
 			}
 
 			/* Otherwise learn about evil type */
 			else {
-				rf_on(context->lore->flags, RF_EVIL);
+				lore_learn_flag(context->lore, player,
+					context->mon->race, RF_EVIL);
 			}
 		}
 	}
@@ -687,8 +723,6 @@ static void project_monster_handler_INERTIA(project_monster_handler_context_t *c
 /* Force */
 static void project_monster_handler_FORCE(project_monster_handler_context_t *context)
 {
-	struct loc centre = origin_get_loc(context->origin);
-
 	if (one_in_(3)) {
 		context->mon_timed[MON_TMD_STUN] = adjust_radius(context,
 														 5 + randint1(10));
@@ -701,7 +735,7 @@ static void project_monster_handler_FORCE(project_monster_handler_context_t *con
 		return;
 
 	/* Thrust monster away */
-	thrust_away(centre, context->grid, 3 + context->dam / 20);
+	thrust_away(context->centre, context->grid, 3 + context->dam / 20);
 }
 
 /* Time -- breathers resist */
@@ -825,8 +859,8 @@ static void project_monster_handler_TURN_EVIL(project_monster_handler_context_t 
 static void project_monster_handler_TURN_LIVING(project_monster_handler_context_t *context)
 {
 	if (context->seen) {
-		rf_on(context->lore->flags, RF_NONLIVING);
-		rf_on(context->lore->flags, RF_UNDEAD);
+		lore_learn_flags(context->lore, player, context->mon->race,
+			RF_NONLIVING, RF_UNDEAD, RF_MAX);
 	}
 
 	if (monster_is_living(context->mon)) {
@@ -988,7 +1022,8 @@ static void project_monster_handler_MON_DRAIN(project_monster_handler_context_t 
 {
 	if (context->seen) context->obvious = true;
 	if (context->seen) {
-		rf_on(context->lore->flags, RF_UNDEAD);
+		lore_learn_flag(context->lore, player, context->mon->race,
+			RF_UNDEAD);
 	}
 	if (monster_is_nonliving(context->mon)) {
 		context->hurt_msg = MON_MSG_UNAFFECTED;
@@ -1267,7 +1302,9 @@ static void project_m_apply_side_effects(project_monster_handler_context_t *cont
  * Called for projections with the PROJECT_KILL flag set, which includes
  * bolt, beam, ball and breath effects.
  *
- * \param origin is the monster list index of the caster
+ * \param origin describes what generated the projection
+ * \param centre is the location of the centre of the projection; it may be
+ * different than origin_get_loc(origin)
  * \param r is the distance from the centre of the effect
  * \param grid is the coordinates of the grid being handled
  * \param dam is the "damage" from the effect at distance r from the centre
@@ -1325,8 +1362,8 @@ static void project_m_apply_side_effects(project_monster_handler_context_t *cont
  *
  * Effects on grids which are memorized but not in view are also seen.
  */
-void project_m(struct source origin, int r, struct loc grid, int dam, int typ,
-			   int flg, bool *did_hit, bool *was_obvious)
+void project_m(struct source origin, struct loc centre, int r, struct loc grid,
+		int dam, int typ, int flg, bool *did_hit, bool *was_obvious)
 {
 	struct monster *mon;
 	struct monster_lore *lore;
@@ -1350,6 +1387,7 @@ void project_m(struct source origin, int r, struct loc grid, int dam, int typ,
 	project_monster_handler_f monster_handler = monster_handlers[typ];
 	project_monster_handler_context_t context = {
 		origin,
+		centre,
 		r,
 		grid,
 		dam,

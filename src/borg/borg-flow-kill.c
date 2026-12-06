@@ -41,6 +41,7 @@
 #include "borg-magic.h"
 #include "borg-projection.h"
 #include "borg-trait.h"
+#include "borg-think-dungeon-util.h"
 #include "borg-update.h"
 #include "borg-util.h"
 #include "borg.h"
@@ -50,7 +51,6 @@
  */
 
 int16_t borg_kills_cnt;
-int16_t borg_kills_summoner; /* index of a summoner */
 int16_t borg_kills_nxt;
 
 borg_kill *borg_kills;
@@ -80,38 +80,15 @@ static int           borg_normal_size; /* Number of normals */
 static unsigned int *borg_normal_what; /* Indexes of normals */
 static const char  **borg_normal_text; /* Names of normals */
 
-/*
- * Monsters or Uniques on this level
- */
-unsigned int borg_morgoth_id   = 0;
-unsigned int borg_sauron_id    = 0;
-unsigned int borg_tarrasque_id = 0;
-unsigned int borg_t_id         = 0;
-unsigned int unique_on_level;
-bool         scaryguy_on_level; /* flee from certain guys */
-bool         morgoth_on_level;
-bool         borg_morgoth_position;
-bool         breeder_level = false; /* Borg will shut door */
-
 uint8_t borg_nasties_num   = 7; /* Current size of the list */
 uint8_t borg_nasties_count[7];
 char    borg_nasties[7]       = { 'Z', 'A', 'V', 'U', 'L', 'W',
              'D' }; /* Order of Nastiness.  Hounds < Demons < Wyrms */
 uint8_t borg_nasties_limit[7] = { 20, 20, 10, 10, 10, 10, 10 };
 
-int morgy_panel_y;
-int morgy_panel_x;
-
-/* am I fighting a unique? */
-int  borg_fighting_unique;
-bool borg_fighting_evil_unique; /* Need to know if evil for Priest Banishment */
-
-/* am I fighting a summoner? */
-bool borg_fighting_summoner;
-
 /*
- * Helper to get the name of a kill.  Adds safeguards against 
- * player ghosts or dead monsters 
+ * Helper to get the name of a kill.  Adds safeguards against
+ * player ghosts or dead monsters
  */
 const char *borg_race_name(int r_idx)
 {
@@ -124,6 +101,21 @@ const char *borg_race_name(int r_idx)
         return "player ghost";
 
     return r_info[r_idx].name;
+}
+
+/*
+ * Estimate a monster's percentage of hit points from its health bar,
+ * rounded the way the game draws the bar (ui-display.c).
+ */
+static int borg_estimate_percentage_of_hp(const struct monster *m_ptr)
+{
+    int pct;
+
+    if (!m_ptr->maxhp)
+        return 100;
+
+    pct = 100L * m_ptr->hp / MAX(m_ptr->maxhp, 1);
+    return (pct < 10) ? 10 : (pct < 90) ? (pct / 10 + 1) * 10 : 100;
 }
 
 /*
@@ -161,14 +153,8 @@ static void borg_update_kill_new(int i)
      * Kill->power is used a lot in borg_danger,
      * for calculating damage from breath attacks.
      */
-    if (m_ptr->maxhp) {
-        /* Cheat the "percent" of health */
-        pct = 100L * m_ptr->hp / ((m_ptr->maxhp > 1) ? m_ptr->maxhp : 1);
-    } else {
-        pct = 100;
-    }
-
     /* Compute estimated HP based on number of * in monster health bar */
+    pct          = borg_estimate_percentage_of_hp(m_ptr);
     kill->power  = (m_ptr->maxhp * pct) / 100;
     kill->injury = 100 - pct;
 
@@ -223,14 +209,14 @@ static void borg_update_kill_new(int i)
     kill->ranged_attack = num;
 
     /* We want to remember Morgy's panel */
-    if (kill->r_idx == borg_morgoth_id) {
+    if (kill->r_idx == borg.id.morgoth) {
         j = ((kill->pos.y - borg_panel_hgt() / 2) / borg_panel_hgt())
             * borg_panel_hgt();
         if (j < 0)
             j = 0;
         if (j > DUNGEON_HGT - SCREEN_HGT)
             j = DUNGEON_HGT - SCREEN_HGT;
-        morgy_panel_y = j;
+        borg.mon.morgoth_panel.y = j;
 
         j = ((kill->pos.x - borg_panel_wid() / 2) / borg_panel_wid())
             * borg_panel_wid();
@@ -238,7 +224,7 @@ static void borg_update_kill_new(int i)
             j = 0;
         if (j > DUNGEON_WID - SCREEN_WID)
             j = DUNGEON_WID - SCREEN_WID;
-        morgy_panel_x = j;
+        borg.mon.morgoth_panel.x = j;
     }
 
     /* Force the monster to be sitting on a floor
@@ -294,14 +280,8 @@ static void borg_update_kill_old(int i)
      * for calculating damage from breath attacks.
      */
 
-    if (m_ptr->maxhp) {
-        /* Cheat the "percent" of health */
-        pct = 100L * m_ptr->hp / ((m_ptr->maxhp > 1) ? m_ptr->maxhp : 1);
-    } else {
-        pct = 100;
-    }
-
     /* Compute estimated HP based on number of * in monster health bar */
+    pct          = borg_estimate_percentage_of_hp(m_ptr);
     kill->power  = (m_ptr->maxhp * pct) / 100;
     kill->injury = 100 - pct;
 
@@ -371,14 +351,14 @@ static void borg_update_kill_old(int i)
         borg_race_death[i] = 1;
 
     /* We want to remember Morgy's panel */
-    if (kill->r_idx == borg_morgoth_id) {
+    if (kill->r_idx == borg.id.morgoth) {
         j = ((kill->pos.y - borg_panel_hgt() / 2) / borg_panel_hgt())
             * borg_panel_hgt();
         if (j < 0)
             j = 0;
         if (j > DUNGEON_HGT - SCREEN_HGT)
             j = DUNGEON_HGT - SCREEN_HGT;
-        morgy_panel_y = j;
+        borg.mon.morgoth_panel.y = j;
 
         j = ((kill->pos.x - borg_panel_wid() / 2) / borg_panel_wid())
             * borg_panel_wid();
@@ -386,7 +366,7 @@ static void borg_update_kill_old(int i)
             j = 0;
         if (j > DUNGEON_WID - SCREEN_WID)
             j = DUNGEON_WID - SCREEN_WID;
-        morgy_panel_x = j;
+        borg.mon.morgoth_panel.x = j;
     }
 
     /* HACK/CHEAT: Force the monster to be sitting on a floor
@@ -429,7 +409,7 @@ void borg_delete_kill(int i)
 
     /* save a time stamp of when the last multiplier was killed */
     if (rf_has(r_info[kill->r_idx].flags, RF_MULTIPLY))
-        borg.when_last_kill_mult = borg_t;
+        borg.time.last_kill_mult = borg.time.now;
 
     /* Kill the monster */
     memset(kill, 0, sizeof(borg_kill));
@@ -510,7 +490,7 @@ static bool borg_follow_kill_aux(int i, int y, int x)
         /* Use "infravision" */
         if (d <= borg.trait[BI_INFRA]) {
             /* Infravision works on "warm" creatures */
-            if (!(rf_has(r_info->flags, RF_COLD_BLOOD)))
+            if (!(rf_has(r_ptr->flags, RF_COLD_BLOOD)))
                 return true;
         }
     }
@@ -518,9 +498,9 @@ static bool borg_follow_kill_aux(int i, int y, int x)
     /* Telepathy requires "telepathy" */
     if (borg.trait[BI_ESP]) {
         /* Telepathy fails on "strange" monsters */
-        if (rf_has(r_info->flags, RF_EMPTY_MIND))
+        if (rf_has(r_ptr->flags, RF_EMPTY_MIND))
             return false;
-        if (rf_has(r_info->flags, RF_WEIRD_MIND))
+        if (rf_has(r_ptr->flags, RF_WEIRD_MIND))
             return false;
 
         /* Success */
@@ -596,14 +576,18 @@ void borg_follow_kill(int i)
         return;
     }
 
+#if 0
+//    this makes no sense... a long time on the level
+// and just delete all the monsters? comment out for now.
     /* prevent overflows */
-    if (borg_t > 20000) {
+    if (borg_timer(borg.time.level) > 20000) {
         /* Just delete the monster */
         borg_delete_kill(i);
 
         /* Done */
         return;
     }
+#endif
 
     /* Some never move, no reason to follow them */
     if ((rf_has(r_info[kill->r_idx].flags, RF_NEVER_MOVE)) ||
@@ -786,11 +770,11 @@ static int borg_new_kill(unsigned int r_idx, int y, int x)
     borg_grids[kill->pos.y][kill->pos.x].kill = n;
 
     /* Timestamp */
-    kill->when = borg_t;
+    kill->when = borg.time.now;
 
     /* Mark the Morgoth time stamp if needed */
-    if (kill->r_idx == borg_morgoth_id)
-        borg_t_morgoth = borg_t;
+    if (kill->r_idx == borg.id.morgoth)
+        borg.time.morgoth = borg.time.now;
 
     /* Update the monster */
     borg_update_kill_new(n);
@@ -800,9 +784,9 @@ static int borg_new_kill(unsigned int r_idx, int y, int x)
 
     /* Note (r_info[kill->r_idx].name)*/
     borg_note(format(
-        "# Creating a monster '%s' at (%d,%d), HP: %d, Time: %d, Index: %d",
+        "# Creating a monster '%s' at (%d,%d), HP: %d, Index: %d",
         borg_race_name(kill->r_idx), kill->pos.y, kill->pos.x, kill->power,
-        kill->when, kill->r_idx));
+        kill->r_idx));
 
     /* Recalculate danger */
     borg_danger_wipe = true;
@@ -812,7 +796,7 @@ static int borg_new_kill(unsigned int r_idx, int y, int x)
      * Regional Fear.  If it wasn't, then the borg will create new Regional Fear
      * next time the unseen monster attacks.  There is no harm done by clearing
      * these. At most, he may end up resting in an area for 1 turn */
-    if (borg_t < borg.need_see_invis + 5) {
+    if (borg_timer(borg.need_see_invis) > 45) {
         int y0, x0, y1, x1, y2, x2;
 
         y0 = (borg.c.y / 11);
@@ -821,7 +805,7 @@ static int borg_new_kill(unsigned int r_idx, int y, int x)
         /* Nearby regions */
         y1 = (y0 > 0) ? (y0 - 1) : 0;
         x1 = (x0 > 0) ? (x0 - 1) : 0;
-        y2 = (x0 < 5) ? (x0 + 1) : 5;
+        y2 = (y0 < 5) ? (y0 + 1) : 5;
         x2 = (x0 < 17) ? (x0 + 1) : 17;
 
         /* Remove "fear", spread around */
@@ -953,11 +937,11 @@ bool observe_kill_diff(int y, int x, uint8_t a, wchar_t c)
     kill = &borg_kills[i];
 
     /* Timestamp */
-    kill->when = borg_t;
+    kill->when = borg.time.now;
 
     /* Mark the Morgoth time stamp if needed */
-    if (kill->r_idx == borg_morgoth_id)
-        borg_t_morgoth = borg_t;
+    if (kill->r_idx == borg.id.morgoth)
+        borg.time.morgoth = borg.time.now;
 
     /* Done */
     return true;
@@ -1096,11 +1080,11 @@ bool observe_kill_move(int y, int x, int d, uint8_t a, wchar_t c, bool flag)
         }
 
         /* Note when last seen */
-        kill->when = borg_t;
+        kill->when = borg.time.now;
 
         /* Mark the Morgoth time stamp if needed */
-        if (kill->r_idx == borg_morgoth_id)
-            borg_t_morgoth = borg_t;
+        if (kill->r_idx == borg.id.morgoth)
+            borg.time.morgoth = borg.time.now;
 
         /* Monster flickered */
         if (flicker) {
@@ -1315,8 +1299,8 @@ int borg_locate_kill(char *who, struct loc c, int r)
          */
         /* detect invis spell not working right, for now just shift panel
          * and cast a light beam if in a hallway and we have see_inv*/
-        if (borg.need_see_invis < (borg_t)) {
-            borg.need_see_invis = (borg_t);
+        if (borg_timer(borg.need_see_invis) > 50) {
+            borg.need_see_invis = (borg.time.now);
         }
 
         /* Ignore */
@@ -1368,11 +1352,11 @@ int borg_locate_kill(char *who, struct loc c, int r)
         take = &borg_takes[i];
 
         /* Skip "dead" objects */
-        if (!take->kind)
+        if (!take->kidx)
             continue;
 
         /* Access kind */
-        k_ptr = take->kind;
+        k_ptr = &k_info[take->kidx];
 
         /* Verify char */
         if (k_ptr->d_char != r_ptr->d_char)
@@ -1411,7 +1395,7 @@ int borg_locate_kill(char *who, struct loc c, int r)
 
         /* Note */
         borg_note(format("# Converting an object '%s' at (%d,%d)",
-            (take->kind->name), take->y, take->x));
+            (k_info[take->kidx].name), take->y, take->x));
 
         /* Save location */
         c.x = take->x;
@@ -1429,11 +1413,11 @@ int borg_locate_kill(char *who, struct loc c, int r)
         kill = &borg_kills[b_i];
 
         /* Timestamp */
-        kill->when = borg_t;
+        kill->when = borg.time.now;
 
         /* Mark the Morgoth time stamp if needed */
-        if (kill->r_idx == borg_morgoth_id)
-            borg_t_morgoth = borg_t;
+        if (kill->r_idx == borg.id.morgoth)
+            borg.time.morgoth = borg.time.now;
 
         /* Known identity */
         if (!r)
@@ -1656,9 +1640,9 @@ void borg_count_death(int i)
         if (borg_race_death[kill->r_idx] < SHRT_MAX)
             borg_race_death[kill->r_idx]++;
 
-        /* if it was a unique then remove the unique_on_level flag */
+        /* if it was a unique then remove the borg.mon.unique flag */
         if (rf_has(r_info[kill->r_idx].flags, RF_UNIQUE))
-            unique_on_level = 0;
+            borg.mon.unique = 0;
     }
 }
 
@@ -1674,7 +1658,6 @@ bool borg_flow_kill(bool viewable, int nearness)
 
     bool borg_in_hall = false;
     int  hall_y, hall_x, hall_walls = 0;
-    bool skip_monster = false;
 
     borg_grid *ag;
 
@@ -1699,7 +1682,7 @@ bool borg_flow_kill(bool viewable, int nearness)
         return false;
 
     /* Not if sitting in a sea of runes */
-    if (borg_morgoth_position)
+    if (borg.morgoth_position)
         return false;
 
     /* Nothing found */
@@ -1736,8 +1719,8 @@ bool borg_flow_kill(bool viewable, int nearness)
         /* How far is the nearest up stairs */
         j = distance(borg.c, loc(x, y));
 
-        /* skip the closer ones */
-        if (b_j >= j)
+        /* skip the further ones */
+        if (b_j < j && b_j != -1)
             continue;
 
         /* track it */
@@ -1751,6 +1734,7 @@ bool borg_flow_kill(bool viewable, int nearness)
         int        x9   = kill->pos.x;
         int        y9   = kill->pos.y;
         int        ax, ay, d;
+        bool       skip_monster = false;
 
         /* Skip dead monsters */
         if (!kill->r_idx)
@@ -1778,7 +1762,7 @@ bool borg_flow_kill(bool viewable, int nearness)
             continue;
 
         /* Avoid flowing to a fight if a scary guy is on the level */
-        if (scaryguy_on_level)
+        if (borg.mon.scary)
             continue;
 
         /* Avoid multiplying monsters when low level */
@@ -1810,10 +1794,11 @@ bool borg_flow_kill(bool viewable, int nearness)
         p = borg_danger(y, x, 1, true, false);
 
         /* Skip "deadly" monsters unless uniques*/
-        if (borg.trait[BI_CLEVEL] > 25 && (!rf_has(r_info->flags, RF_UNIQUE))
-            && p > avoidance / 2)
+        if (borg.trait[BI_CLEVEL] > 25
+            && (!rf_has(r_info[kill->r_idx].flags, RF_UNIQUE))
+            && p > borg.avoidance / 2)
             continue;
-        if (borg.trait[BI_CLEVEL] <= 15 && p > avoidance / 3)
+        if (borg.trait[BI_CLEVEL] <= 15 && p > borg.avoidance / 3)
             continue;
 
         /* Skip ones that make me wander too far */
@@ -1827,9 +1812,30 @@ bool borg_flow_kill(bool viewable, int nearness)
                 continue;
         }
 
-        /* Avoid getting surrounded */
+        /* Avoid getting surrounded: if we are in a hall we want the
+         * monster to be in a hall also.
+         *
+         *  ########################
+         *  ############      S  ###
+         *  #         @'     SSS ###
+         *  # ##########       SS###
+         *  # #        #       Ss###
+         *  # #        ###### ######
+         *  # #             # #
+         * Currently, we would like the borg to avoid
+         * flowing to a situation like the one above.
+         * We would like him to stay in the hall and
+         * attack from a distance.  One problem is the
+         * lower case 's' in the corner, He will show
+         * up as being in a corner, and the borg may
+         * flow to it.  Let's hope that is a rare case.
+         *
+         * The borg might flow to the 'dark' south exit
+         * of the room.  This would be dangerous for
+         * him as well.
+         */
         if (borg_in_hall && (rf_has(r_info[kill->r_idx].flags, RF_GROUP_AI))) {
-            /* check to see if monster is in a hall, */
+            hall_walls = 0;
             for (hall_x = -1; hall_x <= 1; hall_x++) {
                 for (hall_y = -1; hall_y <= 1; hall_y++) {
                     if (!square_in_bounds_fully(
@@ -1843,36 +1849,15 @@ bool borg_flow_kill(bool viewable, int nearness)
                             && (ag->feat <= FEAT_PERM))) {
                         hall_walls++;
                     }
-
-                    /* we want the monster to be in a hall also
-                     *
-                     *  ########################
-                     *  ############      S  ###
-                     *  #         @'     SSS ###
-                     *  # ##########       SS###
-                     *  # #        #       Ss###
-                     *  # #        ###### ######
-                     *  # #             # #
-                     * Currently, we would like the borg to avoid
-                     * flowing to a situation like the one above.
-                     * We would like him to stay in the hall and
-                     * attack from a distance.  One problem is the
-                     * lower case 's' in the corner, He will show
-                     * up as being in a corner, and the borg may
-                     * flow to it.  Let's hope that is a rare case.
-                     *
-                     * The borg might flow to the 'dark' south exit
-                     * of the room.  This would be dangerous for
-                     * him as well.
-                     */
-                    /* add 'em up */
-                    if (hall_walls < 4) {
-                        /* This monster is not in a hallway.
-                         * It may not be safe to fight.
-                         */
-                        skip_monster = true;
-                    }
                 }
+            }
+
+            /* add 'em up */
+            if (hall_walls < 4) {
+                /* This monster is not in a hallway.
+                 * It may not be safe to fight.
+                 */
+                skip_monster = true;
             }
         }
 
@@ -1979,7 +1964,7 @@ bool borg_flow_kill_aim(bool viewable)
 
     /* Sometimes we loop on this if we back  up to a point where */
     /* the monster is out of site */
-    if (borg.time_this_panel > 500)
+    if (borg.antibounce_count > 500)
         return false;
 
     /* Not if Weak from hunger or no food */
@@ -2093,68 +2078,68 @@ bool borg_flow_kill_corridor(void)
     bool b_e        = false;
     bool b_w        = false;
 
-    int n_array[25] = { 1, 0, 0, 0, 1, 
-                        1, 0, 1, 0, 1, 
-                        0, 1, 0, 1, 0, 
-                        0, 0, 1, 0, 0, 
+    int n_array[25] = { 1, 0, 0, 0, 1,
+                        1, 0, 1, 0, 1,
+                        0, 1, 0, 1, 0,
+                        0, 0, 1, 0, 0,
                         1, 1, 1, 1, 1 };
-    int ny[25] = { -4, -4, -4, -4, -4, 
-                   -3, -3, -3, -3, -3, 
+    int ny[25] = { -4, -4, -4, -4, -4,
+                   -3, -3, -3, -3, -3,
                    -2, -2, -2, -2, -2,
-                   -1, -1, -1, -1, -1, 
+                   -1, -1, -1, -1, -1,
                     0,  0,  0,  0,  0 };
-    int nx[25] = { -2, -1,  0,  1,  2, 
-                   -2, -1,  0,  1,  2, 
-                   -2, -1,  0,  1,  2, 
-                   -2, -1,  0,  1,  2, 
+    int nx[25] = { -2, -1,  0,  1,  2,
+                   -2, -1,  0,  1,  2,
+                   -2, -1,  0,  1,  2,
+                   -2, -1,  0,  1,  2,
                    -2, -1,  0,  1,  2 };
 
-    int s_array[25] = { 1, 1, 1, 1, 1, 
-                        0, 0, 1, 0, 0, 
-                        0, 1, 0, 1, 0, 
-                        1, 0, 1, 0, 1, 
+    int s_array[25] = { 1, 1, 1, 1, 1,
+                        0, 0, 1, 0, 0,
+                        0, 1, 0, 1, 0,
+                        1, 0, 1, 0, 1,
                         1, 0, 0, 0, 1 };
-    int sy[25] = { 0, 0, 0, 0, 0, 
-                   1, 1, 1, 1, 1, 
-                   2, 2, 2, 2, 2, 
+    int sy[25] = { 0, 0, 0, 0, 0,
+                   1, 1, 1, 1, 1,
+                   2, 2, 2, 2, 2,
                    3, 3, 3, 3, 3,
                    4, 4, 4, 4, 4 };
-    int sx[25] = { -2, -1,  0,  1,  2, 
-                   -2, -1,  0,  1,  2, 
-                   -2, -1,  0,  1,  2, 
-                   -2, -1,  0,  1,  2, 
+    int sx[25] = { -2, -1,  0,  1,  2,
+                   -2, -1,  0,  1,  2,
+                   -2, -1,  0,  1,  2,
+                   -2, -1,  0,  1,  2,
                    -2, -1,  0,  1,  2 };
 
-    int e_array[25] = { 1, 0, 0, 1, 1, 
-                        1, 0, 1, 0, 0, 
-                        1, 1, 0, 1, 0, 
-                        1, 0, 1, 0, 0, 
+    int e_array[25] = { 1, 0, 0, 1, 1,
+                        1, 0, 1, 0, 0,
+                        1, 1, 0, 1, 0,
+                        1, 0, 1, 0, 0,
                         1, 0, 0, 1, 1 };
-    int ey[25] = { -2, -2, -2, -2, -2, 
-                   -1, -1, -1, -1, -1, 
-                    0,  0,  0,  0,  0, 
-                    1,  1,  1,  1,  1, 
+    int ey[25] = { -2, -2, -2, -2, -2,
+                   -1, -1, -1, -1, -1,
+                    0,  0,  0,  0,  0,
+                    1,  1,  1,  1,  1,
                     2,  2,  2,  2,  2 };
-    int ex[25] = { 0, 1, 2, 3, 4, 
-                   0, 1, 2, 3, 4, 
-                   0, 1, 2, 3, 4, 
+    int ex[25] = { 0, 1, 2, 3, 4,
+                   0, 1, 2, 3, 4,
+                   0, 1, 2, 3, 4,
                    0, 1, 2, 3, 4,
                    0, 1, 2, 3, 4 };
 
-    int w_array[25] = { 1, 1, 0, 0, 1, 
-                        0, 0, 1, 0, 1, 
-                        0, 1, 0, 1, 1, 
-                        0, 0, 1, 0, 1, 
+    int w_array[25] = { 1, 1, 0, 0, 1,
+                        0, 0, 1, 0, 1,
+                        0, 1, 0, 1, 1,
+                        0, 0, 1, 0, 1,
                         1, 1, 0, 0, 1 };
-    int wy[25] = { -2, -2, -2, -2, -2, 
-                   -1, -1, -1, -1, -1, 
-                    0,  0,  0,  0,  0, 
-                    1,  1,  1,  1,  1, 
+    int wy[25] = { -2, -2, -2, -2, -2,
+                   -1, -1, -1, -1, -1,
+                    0,  0,  0,  0,  0,
+                    1,  1,  1,  1,  1,
                     2,  2,  2,  2,  2 };
-    int wx[25] = { -4, -3, -2, -1, 0, 
-                   -4, -3, -2, -1, 0, 
-                   -4, -3, -2, -1, 0, 
-                   -4, -3, -2, -1, 0, 
+    int wx[25] = { -4, -3, -2, -1, 0,
+                   -4, -3, -2, -1, 0,
+                   -4, -3, -2, -1, 0,
+                   -4, -3, -2, -1, 0,
                    -4, -3, -2, -1, 0 };
 
     int wall_north = 0;
@@ -2166,14 +2151,14 @@ bool borg_flow_kill_corridor(void)
 
     borg_kill *kill;
 
-    borg_digging = false;
+    borg.status.digging = false;
 
     /* Efficiency -- Nothing to kill */
     if (!borg_kills_cnt)
         return false;
 
     /* Only do this to summoners when they are close*/
-    if (borg_kills_summoner == -1)
+    if (borg.near.summoner_idx == -1)
         return false;
 
     /* Hungry,starving */
@@ -2181,7 +2166,7 @@ bool borg_flow_kill_corridor(void)
         return false;
 
     /* Sometimes we loop on this */
-    if (borg.time_this_panel > 500)
+    if (borg.antibounce_count > 500)
         return false;
 
     /* Do not dig when confused */
@@ -2193,13 +2178,13 @@ bool borg_flow_kill_corridor(void)
         return false;
 
     /* Not if sitting in a sea of runes */
-    if (borg_morgoth_position)
+    if (borg.morgoth_position)
         return false;
-    if (borg_as_position)
+    if (borg.status.anti_summon)
         return false;
 
     /* get the summoning monster */
-    kill = &borg_kills[borg_kills_summoner];
+    kill = &borg_kills[borg.near.summoner_idx];
 
     /* Summoner must be mobile */
     if (rf_has(r_info[kill->r_idx].flags, RF_NEVER_MOVE))
@@ -2236,14 +2221,14 @@ bool borg_flow_kill_corridor(void)
             && borg_detect_wall[q_y + 1][q_x + 0] == true
             && borg_detect_wall[q_y + 1][q_x + 1] == true) {
             borg_flow_clear();
-            borg_digging = true;
+            borg.status.digging = true;
             borg_flow_enqueue_grid(kill->pos.y, kill->pos.x);
             borg_flow_spread(10, true, false, false, -1, false);
             if (!borg_flow_commit("Monster Path", GOAL_KILL))
                 return false;
         } else {
             borg_flow_clear();
-            borg_digging = true;
+            borg.status.digging = true;
             borg_flow_enqueue_grid(kill->pos.y, kill->pos.x);
             borg_flow_spread(10, true, true, false, -1, false);
             if (!borg_flow_commit("Monster Path", GOAL_KILL))
@@ -2482,7 +2467,7 @@ bool borg_flow_kill_corridor(void)
         borg_flow_clear();
 
         /* Enqueue the grid where I will hide */
-        borg_digging = true;
+        borg.status.digging = true;
         borg_flow_enqueue_grid(borg.c.y + b_y + ny[7], borg.c.x + b_x + nx[7]);
 
         /* Spread the flow */
@@ -2504,7 +2489,7 @@ bool borg_flow_kill_corridor(void)
         borg_flow_clear();
 
         /* Enqueue the grid where I will hide */
-        borg_digging = true;
+        borg.status.digging = true;
         borg_flow_enqueue_grid(
             borg.c.y + b_y + sy[17], borg.c.x + b_x + sx[17]);
 
@@ -2527,12 +2512,12 @@ bool borg_flow_kill_corridor(void)
         borg_flow_clear();
 
         /* Enqueue the grid where I will hide */
-        borg_digging = true;
+        borg.status.digging = true;
         borg_flow_enqueue_grid(
             borg.c.y + b_y + ey[13], borg.c.x + b_x + ex[13]);
 
         /* Spread the flow */
-        borg_digging = true;
+        borg.status.digging = true;
         borg_flow_spread(5, true, false, true, -1, false);
 
         /* Attempt to Commit the flow */
@@ -2550,7 +2535,7 @@ bool borg_flow_kill_corridor(void)
         borg_flow_clear();
 
         /* Enqueue the grid where I will hide */
-        borg_digging = true;
+        borg.status.digging = true;
         borg_flow_enqueue_grid(
             borg.c.y + b_y + wy[11], borg.c.x + b_x + wx[11]);
 
@@ -2592,7 +2577,8 @@ bool borg_flow_kill_direct(bool twitchy)
         return false;
 
     /* Only when sitting for too long or twitchy */
-    if (!twitchy && borg_t - borg_began < 3000 && borg.times_twitch < 5)
+    if (!twitchy && borg_timer(borg.time.level) < 3000
+        && borg.times_twitch < 5)
         return false;
 
     /* Do not dig when confused */
@@ -2686,189 +2672,192 @@ bool borg_flow_kill_direct(bool twitchy)
  */
 void borg_near_monster_type(int dist)
 {
-    borg_kill           *kill;
-    struct monster_race *r_ptr;
+	borg_kill* kill;
+	struct monster_race* r_ptr;
 
-    int x9, y9, ax, ay, d;
-    int i;
-    int breeder_count = 0;
+	int x9, y9, ax, ay, d;
+	int i;
+	int breeder_count = borg.mon.breeders;
 
-    /* reset the borg flags */
-    borg_fighting_summoner    = false;
-    borg_fighting_unique      = 0;
-    borg_fighting_evil_unique = false;
-    borg_kills_summoner       = -1;
+	/* reset the borg flags */
+	borg.near.summoner = false;
+	borg.near.unique = 0;
+	borg.near.evil_unique = false;
+	borg.near.summoner_idx = -1;
 
-    /* Scan the monsters */
-    for (i = 1; i < borg_kills_nxt; i++) {
-        kill  = &borg_kills[i];
-        r_ptr = &r_info[kill->r_idx];
+	/* Scan the monsters */
+	for (i = 1; i < borg_kills_nxt; i++) {
+		kill = &borg_kills[i];
+		r_ptr = &r_info[kill->r_idx];
 
-        /* Skip dead monsters */
-        if (!kill->r_idx)
-            continue;
+		/* Skip dead monsters */
+		if (!kill->r_idx)
+			continue;
 
-        /* "player ghosts" */
-        if (kill->r_idx >= z_info->r_max - 1)
-            continue;
+		/* "player ghosts" */
+		if (kill->r_idx >= z_info->r_max - 1)
+			continue;
 
-        /* Count breeders */
-        if (rf_has(r_ptr->flags, RF_MULTIPLY))
-            breeder_count++;
+		/*** Scan for Scary Guys ***/
 
-        /*** Scan for Scary Guys ***/
+		/* Do ScaryGuys now, before distance checks.  We are
+		 * Looking for scary guys on level, not scary guys
+		 * near me
+		 */
+		 /* run from certain scaries */
+		 /* !FIX this should be rewritten to not use specific names but */
+		 /* instead track certain attacks that are particularly scary */
+            if (borg.trait[BI_CLEVEL] <= 5
+                && r_ptr->ridx == borg.id.squint_eyed_rogue)
+			borg.mon.scary = true;
 
-        /* Do ScaryGuys now, before distance checks.  We are
-         * Looking for scary guys on level, not scary guys
-         * near me
-         */
+		/* Mage and priest are extra fearful */
+		if (borg.trait[BI_CLEVEL] <= 6
+			&& (borg.trait[BI_CLASS] == CLASS_MAGE
+				|| borg.trait[BI_CLASS] == CLASS_PRIEST)
+			&& r_ptr->ridx == borg.id.squint_eyed_rogue)
+			borg.mon.scary = true;
 
-        /* run from certain scaries */
-        if (borg.trait[BI_CLEVEL] <= 5 && (strstr(r_ptr->name, "Squint")))
-            scaryguy_on_level = true;
-
-        /* Mage and priest are extra fearful */
-        if (borg.trait[BI_CLEVEL] <= 6
-            && (borg.trait[BI_CLASS] == CLASS_MAGE
-                || borg.trait[BI_CLASS] == CLASS_PRIEST)
-            && (strstr(r_ptr->name, "Squint")))
-            scaryguy_on_level = true;
-
-        /* run from certain dungeon scaries */
+		/* run from certain dungeon scaries */
         if (borg.trait[BI_CLEVEL] <= 5
-            && (strstr(r_ptr->name, "Grip") || strstr(r_ptr->name, "Fang")
-                || strstr(r_ptr->name, "Small kobold")))
-            scaryguy_on_level = true;
+            && (r_ptr->ridx == borg.id.grip
+                || r_ptr->ridx == borg.id.fang
+                || r_ptr->ridx == borg.id.small_kobold))
+			borg.mon.scary = true;
 
         /* run from certain scaries */
         if (borg.trait[BI_CLEVEL] <= 8
-            && (strstr(r_ptr->name, "Novice") || strstr(r_ptr->name, "Kobold")
-                || strstr(r_ptr->name, "Kobold archer")
-                || strstr(r_ptr->name, "Jackal")
-                || strstr(r_ptr->name, "Shrieker")
-                || strstr(r_ptr->name, "Farmer Maggot")
-                || strstr(r_ptr->name, "Filthy street urchin")
-                || strstr(r_ptr->name, "Battle-scarred veteran")
-                || strstr(r_ptr->name, "Mean-looking mercenary")))
-            scaryguy_on_level = true;
+            && (r_ptr->ridx == borg.id.soldier
+                || r_ptr->ridx == borg.id.cutpurse
+                || r_ptr->ridx == borg.id.acolyte
+                || r_ptr->ridx == borg.id.apprentice
+                || r_ptr->ridx == borg.id.kobold
+                || r_ptr->ridx == borg.id.shrieker_mushroom_patch
+                || r_ptr->ridx == borg.id.maggot
+                || r_ptr->ridx == borg.id.filthy_street_urchin
+                || r_ptr->ridx == borg.id.battle_scarred_veteran
+                || r_ptr->ridx == borg.id.mean_looking_mercenary))
+            borg.mon.scary = true;
 
-        if (borg.trait[BI_CLEVEL] <= 15
-            && (strstr(r_ptr->name, "Bullr")
-                || ((strstr(r_ptr->name, "Giant white mouse")
-                        || strstr(r_ptr->name, "White worm mass")
-                        || strstr(r_ptr->name, "Green worm mass"))
-                    && breeder_count >= borg.trait[BI_CLEVEL])))
-            scaryguy_on_level = true;
+		if (borg.trait[BI_CLEVEL] <= 15
+            && (r_ptr->ridx == borg.id.bullroarer
+				|| (((r_ptr->ridx == borg.id.giant_white_mouse)
+					|| r_ptr->ridx == borg.id.white_worm_mass
+					|| r_ptr->ridx == borg.id.green_worm_mass)
+					&& (breeder_count >= borg.trait[BI_CLEVEL]))))
+			borg.mon.scary = true;
 
-        if (borg.trait[BI_CLEVEL] <= 20
-            && (strstr(r_ptr->name, "Cave spider")
-                || strstr(r_ptr->name, "Pink naga")
-                || strstr(r_ptr->name, "Giant pink frog")
-                || strstr(r_ptr->name, "Radiation eye")
-                || (strstr(r_ptr->name, "Yellow worm mass")
-                    && breeder_count >= borg.trait[BI_CLEVEL])))
-            scaryguy_on_level = true;
+		if (borg.trait[BI_CLEVEL] <= 20
+			&& (r_ptr->ridx == borg.id.cave_spider
+				|| r_ptr->ridx == borg.id.red_naga
+				|| r_ptr->ridx == borg.id.giant_red_frog
+				|| r_ptr->ridx == borg.id.radiation_eye
+				|| (r_ptr->ridx == borg.id.yellow_worm_mass
+					&& (breeder_count >= borg.trait[BI_CLEVEL]))))
+			borg.mon.scary = true;
 
-        if (borg.trait[BI_CLEVEL] < 45
-            && (strstr(r_ptr->name, "Gravity") || strstr(r_ptr->name, "Inertia")
-                || strstr(r_ptr->name, "Ancient")
-                || strstr(r_ptr->name, "Beorn")
-                || strstr(r_ptr->name, "Dread") /* Appear in Groups */))
-            scaryguy_on_level = true;
+		if (borg.trait[BI_CLEVEL] < 45
+			&& (r_ptr->ridx == borg.id.gravity_hound
+				|| r_ptr->ridx == borg.id.inertia_hound
+                || prefix_i(r_ptr->base->name, "ancient dragon")
+                || r_ptr->ridx == borg.id.beorn
+				|| r_ptr->ridx == borg.id.dread))
+			borg.mon.scary = true;
 
-        /* Nether breath is bad */
-        if (!borg.trait[BI_SRNTHR]
-            && (strstr(r_ptr->name, "Ossë, Herald of Ulmo")
-                || strstr(r_ptr->name, "Dracolich")
-                || strstr(r_ptr->name, "Dracolisk")))
-            scaryguy_on_level = true;
+		/* Nether breath is bad */
+		if (!borg.trait[BI_SRNTHR]
+			&& (r_ptr->ridx == borg.id.osse /* Ossë, Herald of Ulmo */
+             || r_ptr->ridx == borg.id.dracolich
+			 || r_ptr->ridx == borg.id.dracolisk))
+			borg.mon.scary = true;
 
-        /* Blindness is really bad */
-        if ((!borg.trait[BI_SRBLIND])
-            && ((strstr(r_ptr->name, "Light hound") && !borg.trait[BI_SRLITE])
-                || (strstr(r_ptr->name, "Dark hound")
-                    && !borg.trait[BI_SRDARK])))
-            scaryguy_on_level = true;
+		/* Blindness is really bad */
+		if ((!borg.trait[BI_SRBLIND])
+			&& ((r_ptr->ridx == borg.id.light_hound && !borg.trait[BI_SRLITE])
+				|| (r_ptr->ridx == borg.id.dark_hound
+					&& !borg.trait[BI_SRDARK])))
+			borg.mon.scary = true;
 
-        /* Chaos and Confusion are really bad */
-        if ((!borg.trait[BI_SRKAOS] && !borg.trait[BI_SRCONF])
-            && (strstr(r_ptr->name, "Chaos")))
-            scaryguy_on_level = true;
-        if (!borg.trait[BI_SRCONF]
-            && (strstr(r_ptr->name, "Pukelman")
-                || strstr(r_ptr->name, "Nightmare")))
-            scaryguy_on_level = true;
+		/* Chaos and Confusion are really bad */
+		if ((!borg.trait[BI_SRKAOS] && !borg.trait[BI_SRCONF])
+            && (rsf_has(r_ptr->spell_flags, RSF_BR_CHAO)))
+			borg.mon.scary = true;
 
-        /* Poison is really Bad */
-        if (!borg.trait[BI_RPOIS] && /* Note the RPois not SRPois */
-            (strstr(r_ptr->name, "Drolem")))
-            scaryguy_on_level = true;
+		if (!borg.trait[BI_SRCONF]
+			&& (r_ptr->ridx == borg.id.pukelman
+				|| r_ptr->ridx == borg.id.night_mare))
+			borg.mon.scary = true;
 
-        /* Now do distance considerations */
-        x9 = kill->pos.x;
-        y9 = kill->pos.y;
+		/* Poison is really Bad */
+		if (!borg.trait[BI_RPOIS] && /* Note the RPois not SRPois */
+			(r_ptr->ridx == borg.id.drolem))
+			borg.mon.scary = true;
 
-        /* Distance components */
-        ax = (x9 > borg.c.x) ? (x9 - borg.c.x) : (borg.c.x - x9);
-        ay = (y9 > borg.c.y) ? (y9 - borg.c.y) : (borg.c.y - y9);
+		/* Now do distance considerations */
+		x9 = kill->pos.x;
+		y9 = kill->pos.y;
 
-        /* Distance */
-        d = MAX(ax, ay);
+		/* Distance components */
+		ax = (x9 > borg.c.x) ? (x9 - borg.c.x) : (borg.c.x - x9);
+		ay = (y9 > borg.c.y) ? (y9 - borg.c.y) : (borg.c.y - y9);
 
-        /* if the guy is too far then skip it unless in town. */
-        if (d > dist && borg.trait[BI_CDEPTH])
-            continue;
+		/* Distance */
+		d = MAX(ax, ay);
 
-        /*** Scan for Uniques ***/
+		/* if the guy is too far then skip it unless in town. */
+		if (d > dist && borg.trait[BI_CDEPTH])
+			continue;
 
-        /* this is a unique. */
-        if (rf_has(r_ptr->flags, RF_UNIQUE))
+		/*** Scan for Uniques ***/
 
-        {
-            /* Set a flag for use with certain types of spells */
-            unique_on_level = kill->r_idx;
+		/* this is a unique. */
+		if (rf_has(r_ptr->flags, RF_UNIQUE))
 
-            /* return 1 if not Morgy, +10 if it is Morgy or Sauron */
-            if (rf_has(r_ptr->flags, RF_QUESTOR)) {
-                borg_fighting_unique += 10;
-            }
+		{
+			/* Set a flag for use with certain types of spells */
+			borg.mon.unique = kill->r_idx;
 
-            /* regular unique */
-            borg_fighting_unique++;
+			/* return 1 if not Morgy, +10 if it is Morgy or Sauron */
+			if (rf_has(r_ptr->flags, RF_QUESTOR)) {
+				borg.near.unique += 10;
+			}
 
-            /* Note that fighting a Questor would result in a 11 value */
-            if (rf_has(r_ptr->flags, RF_EVIL))
-                borg_fighting_evil_unique = true;
-        }
+			/* regular unique */
+			borg.near.unique++;
 
-        /*** Scan for Summoners ***/
-        if ((rsf_has(r_ptr->spell_flags, RSF_S_KIN))
-            || (rsf_has(r_ptr->spell_flags, RSF_S_HI_DEMON))
-            || (rsf_has(r_ptr->spell_flags, RSF_S_MONSTER))
-            || (rsf_has(r_ptr->spell_flags, RSF_S_MONSTERS))
-            || (rsf_has(r_ptr->spell_flags, RSF_S_ANIMAL))
-            || (rsf_has(r_ptr->spell_flags, RSF_S_SPIDER))
-            || (rsf_has(r_ptr->spell_flags, RSF_S_HOUND))
-            || (rsf_has(r_ptr->spell_flags, RSF_S_HYDRA))
-            || (rsf_has(r_ptr->spell_flags, RSF_S_AINU))
-            || (rsf_has(r_ptr->spell_flags, RSF_S_DEMON))
-            || (rsf_has(r_ptr->spell_flags, RSF_S_UNDEAD))
-            || (rsf_has(r_ptr->spell_flags, RSF_S_DRAGON))
-            || (rsf_has(r_ptr->spell_flags, RSF_S_HI_DRAGON))
-            || (rsf_has(r_ptr->spell_flags, RSF_S_HI_UNDEAD))
-            || (rsf_has(r_ptr->spell_flags, RSF_S_WRAITH))
-            || (rsf_has(r_ptr->spell_flags, RSF_S_UNIQUE))) {
-            /* mark the flag */
-            borg_fighting_summoner = true;
+			/* Note that fighting a Questor would result in a 11 value */
+			if (rf_has(r_ptr->flags, RF_EVIL))
+				borg.near.evil_unique = true;
+		}
 
-            /* recheck the distance to see if close
-             * and mark the index for as-corridor
-             */
-            if (d < 8) {
-                borg_kills_summoner = i;
-            }
-        }
-    }
+		/*** Scan for Summoners ***/
+		if ((rsf_has(r_ptr->spell_flags, RSF_S_KIN))
+			|| (rsf_has(r_ptr->spell_flags, RSF_S_HI_DEMON))
+			|| (rsf_has(r_ptr->spell_flags, RSF_S_MONSTER))
+			|| (rsf_has(r_ptr->spell_flags, RSF_S_MONSTERS))
+			|| (rsf_has(r_ptr->spell_flags, RSF_S_ANIMAL))
+			|| (rsf_has(r_ptr->spell_flags, RSF_S_SPIDER))
+			|| (rsf_has(r_ptr->spell_flags, RSF_S_HOUND))
+			|| (rsf_has(r_ptr->spell_flags, RSF_S_HYDRA))
+			|| (rsf_has(r_ptr->spell_flags, RSF_S_AINU))
+			|| (rsf_has(r_ptr->spell_flags, RSF_S_DEMON))
+			|| (rsf_has(r_ptr->spell_flags, RSF_S_UNDEAD))
+			|| (rsf_has(r_ptr->spell_flags, RSF_S_DRAGON))
+			|| (rsf_has(r_ptr->spell_flags, RSF_S_HI_DRAGON))
+			|| (rsf_has(r_ptr->spell_flags, RSF_S_HI_UNDEAD))
+			|| (rsf_has(r_ptr->spell_flags, RSF_S_WRAITH))
+			|| (rsf_has(r_ptr->spell_flags, RSF_S_UNIQUE))) {
+			/* mark the flag */
+			borg.near.summoner = true;
+
+			/* recheck the distance to see if close
+			 * and mark the index for as-corridor
+			 */
+			if (d < 8) {
+				borg.near.summoner_idx = i;
+			}
+		}
+	}
 }
 
 /*
@@ -2877,7 +2866,7 @@ void borg_near_monster_type(int dist)
  * Good Idea on two levels:
  * 1.  We are the right class, we got some good ranged weapons
  * 2.  The possible landing grids are ok.
- * Almost a copy of the borg_caution_phase above.
+ * Almost a copy of the borg_safe_to_phase in borg-escape.c.
  * The emergency is the number of dangerous grids out of 100
  * that we tolerate.  If we have 80, then we accept the risk
  * of landing on a grid that is 80% likely to be bad.  A low
@@ -2942,7 +2931,7 @@ bool borg_shoot_scoot_safe(int emergency, int turns, int b_p)
     }
 
     /* Not if I am in a safe spot for killing special monsters */
-    if (borg_morgoth_position || borg_as_position)
+    if (borg.morgoth_position || borg.status.anti_summon)
         return false;
 
     /* scan the adjacent grids for an awake monster */
@@ -2988,7 +2977,7 @@ bool borg_shoot_scoot_safe(int emergency, int turns, int b_p)
              */
             else if ((borg_danger_one_kill(
                           kill->pos.y, kill->pos.x, 1, i, true, false)
-                         > avoidance * 3 / 10)
+                         > borg.avoidance * 3 / 10)
                      || ((r_ptr->friends
                              || r_ptr->friends_base) /* monster has friends*/
                          && kill->level
@@ -3127,20 +3116,90 @@ static void borg_init_monster_names(void)
         if (!r_ptr->name)
             continue;
 
+        /* mark off any monster ids that are used in the code */
+        if (streq(r_ptr->name, "Morgoth, Lord of Darkness"))
+            borg.id.morgoth = r_ptr->ridx;
+        if (streq(r_ptr->name, "Sauron, the Sorcerer"))
+            borg.id.sauron = r_ptr->ridx;
+        if (streq(r_ptr->name, "The Tarrasque"))
+            borg.id.tarrasque = r_ptr->ridx;
+        if (streq(r_ptr->name, "squint-eyed rogue"))
+            borg.id.squint_eyed_rogue = r_ptr->ridx;
+        if (prefix(r_ptr->name, "Grip"))
+            borg.id.grip = r_ptr->ridx;
+        if (prefix(r_ptr->name, "Fang"))
+            borg.id.fang = r_ptr->ridx;
+        if (streq(r_ptr->name, "small kobold"))
+            borg.id.small_kobold = r_ptr->ridx;
+        if (streq(r_ptr->name, "soldier"))
+            borg.id.soldier = r_ptr->ridx;
+        if (streq(r_ptr->name, "cutpurse"))
+            borg.id.cutpurse = r_ptr->ridx;
+        if (streq(r_ptr->name, "acolyte"))
+            borg.id.acolyte = r_ptr->ridx;
+        if (streq(r_ptr->name, "apprentice"))
+            borg.id.apprentice = r_ptr->ridx;
+        if (streq(r_ptr->name, "kobold"))
+            borg.id.kobold = r_ptr->ridx;
+        if (streq(r_ptr->name, "shrieker mushroom patch"))
+            borg.id.shrieker_mushroom_patch = r_ptr->ridx;
+        if (streq(r_ptr->name, "Farmer Maggot"))
+            borg.id.maggot = r_ptr->ridx;
+        if (streq(r_ptr->name, "filthy street urchin"))
+            borg.id.filthy_street_urchin = r_ptr->ridx;
+        if (streq(r_ptr->name, "battle-scarred veteran"))
+            borg.id.battle_scarred_veteran = r_ptr->ridx;
+        if (streq(r_ptr->name, "mean-looking mercenary"))
+            borg.id.mean_looking_mercenary = r_ptr->ridx;
+        if (streq(r_ptr->name, "Bullroarer the Hobbit"))
+            borg.id.bullroarer = r_ptr->ridx;
+        if (streq(r_ptr->name, "giant white mouse"))
+            borg.id.giant_white_mouse = r_ptr->ridx;
+        if (streq(r_ptr->name, "white worm mass"))
+            borg.id.white_worm_mass = r_ptr->ridx;
+        if (streq(r_ptr->name, "green worm mass"))
+            borg.id.green_worm_mass = r_ptr->ridx;
+        if (streq(r_ptr->name, "cave spider"))
+            borg.id.cave_spider = r_ptr->ridx;
+        if (streq(r_ptr->name, "red naga"))
+            borg.id.red_naga = r_ptr->ridx;
+        if (streq(r_ptr->name, "giant red frog"))
+            borg.id.giant_red_frog = r_ptr->ridx;
+        if (streq(r_ptr->name, "radiation eye"))
+            borg.id.radiation_eye = r_ptr->ridx;
+        if (streq(r_ptr->name, "yellow worm mass"))
+            borg.id.yellow_worm_mass = r_ptr->ridx;
+        if (streq(r_ptr->name, "gravity hound"))
+            borg.id.gravity_hound = r_ptr->ridx;
+        if (streq(r_ptr->name, "inertia hound"))
+            borg.id.inertia_hound = r_ptr->ridx;
+        if (streq(r_ptr->name, "dread"))
+            borg.id.dread = r_ptr->ridx;
+        if (streq(r_ptr->name, "Beorn, the Shape-Changer"))
+            borg.id.beorn = r_ptr->ridx;
+        if (my_stristr(r_ptr->name, "Herald of Ulmo"))
+            borg.id.osse = r_ptr->ridx;
+        if (streq(r_ptr->name, "dracolich"))
+            borg.id.dracolich = r_ptr->ridx;
+        if (streq(r_ptr->name, "dracolisk"))
+            borg.id.dracolisk = r_ptr->ridx;
+        if (streq(r_ptr->name, "light hound"))
+            borg.id.light_hound = r_ptr->ridx;
+        if (streq(r_ptr->name, "dark hound"))
+            borg.id.dark_hound = r_ptr->ridx;
+        if (streq(r_ptr->name, "night mare"))
+            borg.id.night_mare = r_ptr->ridx;
+        if (streq(r_ptr->name, "pukelman"))
+            borg.id.pukelman = r_ptr->ridx;
+        if (streq(r_ptr->name, "drolem"))
+            borg.id.drolem = r_ptr->ridx;
+
         /* Skip non-unique monsters */
         if (!(rf_has(r_ptr->flags, RF_UNIQUE)))
             continue;
 
         text[size] = borg_massage_special_chars(r_ptr->name);
         what[size] = i;
-
-        /* a few special uniques to look out for */
-        if (streq(r_ptr->name, "Morgoth, Lord of Darkness"))
-            borg_morgoth_id = r_ptr->ridx;
-        if (streq(r_ptr->name, "Sauron, the Sorcerer"))
-            borg_sauron_id = r_ptr->ridx;
-        if (streq(r_ptr->name, "The Tarrasque"))
-            borg_tarrasque_id = r_ptr->ridx;
 
         size++;
     }
@@ -3215,23 +3274,27 @@ static void borg_free_monster_names(void)
 {
     int i;
 
-    mem_free(borg_normal_what);
-    borg_normal_what = NULL;
+    if (borg_normal_what) {
+        mem_free(borg_normal_what);
+        borg_normal_what = NULL;
+    }
     if (borg_normal_text) {
         for (i = 0; i < borg_normal_size; ++i) {
             string_free((char *)borg_normal_text[i]);
         }
-        mem_free(borg_normal_text);
+        mem_free((char**)borg_normal_text);
         borg_normal_text = NULL;
     }
     borg_normal_size = 0;
-    mem_free(borg_unique_what);
-    borg_unique_what = NULL;
+    if (borg_unique_what) {
+        mem_free(borg_unique_what);
+        borg_unique_what = NULL;
+    }
     if (borg_unique_text) {
         for (i = 0; i < borg_unique_size; ++i) {
             string_free((char *)borg_unique_text[i]);
         }
-        mem_free(borg_unique_text);
+        mem_free((char**)borg_unique_text);
         borg_unique_text = NULL;
     }
     borg_unique_size = 0;
@@ -3239,6 +3302,8 @@ static void borg_free_monster_names(void)
 
 void borg_init_flow_kill(void)
 {
+    borg_free_flow_kill();
+
     /*** Monster tracking ***/
 
     /* No monsters yet */
@@ -3280,14 +3345,20 @@ void borg_free_flow_kill(void)
 {
     borg_free_monster_names();
 
-    mem_free(borg_race_death);
-    borg_race_death = NULL;
+    if (borg_race_death) {
+        mem_free(borg_race_death);
+        borg_race_death = NULL;
+    }
 
-    mem_free(borg_race_count);
-    borg_race_count = NULL;
+    if (borg_race_count) {
+        mem_free(borg_race_count);
+        borg_race_count = NULL;
+    }
 
-    mem_free(borg_kills);
-    borg_kills = NULL;
+    if (borg_kills) {
+        mem_free(borg_kills);
+        borg_kills = NULL;
+    }
 }
 
 #endif

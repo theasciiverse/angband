@@ -195,8 +195,8 @@ bool effect_handler_ALTER(effect_handler_context_t *context)
  * Heal the player by a given percentage of their wounds, or a minimum
  * amount, whichever is larger.
  *
- * context->value.base should be the minimum, and
- * context->value.m_bonus the percentage
+ * context->value.base, context->value.dice, and context->value.sides set
+ * the minimum.  context->value.m_bonus sets the percentage.
  */
 bool effect_handler_HEAL_HP(effect_handler_context_t *context)
 {
@@ -1204,6 +1204,7 @@ bool effect_handler_DESTRUCTION(effect_handler_context_t *context)
 			}
 			sqinfo_off(square(cave, grid)->info, SQUARE_SEEN);
 			square_forget(cave, grid);
+			square_remove_all_traps(player->cave, grid);
 			square_light_spot(cave, grid);
 
 			/* Deal with player later */
@@ -1319,7 +1320,7 @@ bool effect_handler_EARTHQUAKE(effect_handler_context_t *context)
 
 	if ((player->depth) && ((!player->upkeep->arena_level)
 							|| (context->origin.what == SRC_MONSTER))) {
-		msg("The ground shakes! The ceiling caves in!");
+		msg("The ground shakes!  The ceiling caves in!");
 	} else {
 		/* No effect in town or arena */
 		msg("The ground shakes for a moment.");
@@ -1356,6 +1357,7 @@ bool effect_handler_EARTHQUAKE(effect_handler_context_t *context)
 			}
 			sqinfo_off(square(cave, grid)->info, SQUARE_SEEN);
 			square_forget(cave, grid);
+			square_remove_all_traps(player->cave, grid);
 			square_light_spot(cave, grid);
 
 			/* Skip the epicenter */

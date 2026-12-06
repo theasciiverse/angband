@@ -11,55 +11,44 @@ jobs:
     runs-on: macos-latest
     steps:
       - name: Clone Project
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Build
         run: |
           cd src
-          make -f Makefile.osx -j$(sysctl -n hw.ncpu)
+          env OPT="-Werror" make -f Makefile.osx -j$(sysctl -n hw.activecpu)
 
-  release-flags:
+  cmake-curses:
     runs-on: macos-latest
     steps:
       - name: Clone Project
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
-      - name: Build with Flags Used for Release
+      - name: Configure (CMake)
         run: |
-          cd src
-          env OPT="-O2 -DNDEBUG" make -f Makefile.osx -j$(sysctl -n hw.ncpu)
+          cmake -S . -B build -G Ninja -DSUPPORT_GCU_FRONTEND=ON
 
-  autoconf:
+      - name: Build
+        run: |
+          cmake --build build --parallel
+
+  autoconf-curses:
     runs-on: macos-latest
     steps:
       # Requires autoconf and automake; install those via homebrew (available
       # by default).
       - name: Install Build Dependencies
         run: |
+          brew untap aws/tap
           brew install m4
           brew install autoconf
           brew install automake
 
       - name: Clone Project
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Build
         run: |
           ./autogen.sh
-          # On a non-GitHub system with macOS 12.7.6 and Xcode 14.2, the
-          # results from ncurses5.4-config agree with what is in the SDK.
-          # On a GitHub system with macOS 14.7.6 and Xcode 15.4, they do
-          # not agree.  Work around that.
-          echo '#!/bin/sh' >hack-ncurses.sh
-          echo 'if test "x$1" == x--cflags ; then' >>hack-ncurses.sh
-          echo '    echo "-D_DARWIN_C_SOURCE -I/usr/include"'>>hack-ncurses.sh
-          echo '    exit 0' >>hack-ncurses.sh
-          echo 'fi' >>hack-ncurses.sh
-          echo 'if test "x$1" == x--libs ; then' >>hack-ncurses.sh
-          echo '    echo "-L/usr/lib -lncurses"' >>hack-ncurses.sh
-          echo '    exit 0' >>hack-ncurses.sh
-          echo 'fi' >>hack-ncurses.sh
-          echo 'exit 0' >>hack-ncurses.sh
-          chmod a+x hack-ncurses.sh
-          ./configure --with-no-install NCURSES_CONFIG=$(PWD)/hack-ncurses.sh
-          make
+          ./configure --with-no-install --enable-curses --disable-ncursestest
+          make -j$(sysctl -n hw.activecpu)

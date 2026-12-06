@@ -487,7 +487,8 @@ static void brand_object(struct object *obj, const char *name)
  * ------------------------------------------------------------------------ */
 /**
  * Dummy effect, to tell the effect code to pick one of the next
- * context->value.base effects at random.
+ * context->value.base + damroll(context->value.dice, context->value.sides)
+ * effects at random.
  */
 bool effect_handler_RANDOM(effect_handler_context_t *context)
 {
@@ -1346,10 +1347,14 @@ bool effect_handler_DETECT_TRAPS(effect_handler_context_t *context)
 			if (!square_in_bounds_fully(cave, grid)) continue;
 
 			/* Detect traps */
-			if (square_isplayertrap(cave, grid))
+			if (square_isplayertrap(cave, grid)) {
 				/* Reveal trap */
 				if (square_reveal_trap(cave, grid, true, false))
 					detect = true;
+			} else if (square_isplayertrap(player->cave, grid)) {
+				(void)square_remove_all_traps_with_flag(
+					player->cave, grid, TRF_TRAP);
+			}
 
 			/* Scan all objects in the grid to look for traps on chests */
 			for (obj = square_object(cave, grid); obj; obj = obj->next) {
@@ -1804,14 +1809,9 @@ static bool detect_monsters(int y_dist, int x_dist, monster_predicate pred)
 
 			/* Note invisible monsters */
 			if (monster_is_invisible(mon)) {
-				struct monster_lore *lore = get_lore(mon->race);
-				rf_on(lore->flags, RF_INVISIBLE);
+				lore_learn_flag(get_lore(mon->race), player,
+					mon->race, RF_INVISIBLE);
 			}
-
-			/* Update monster recall window */
-			if (player->upkeep->monster_race == mon->race)
-				/* Redraw stuff */
-				player->upkeep->redraw |= (PR_MONSTER);
 
 			/* Update the monster */
 			update_mon(mon, cave, false);
@@ -1826,8 +1826,8 @@ static bool detect_monsters(int y_dist, int x_dist, monster_predicate pred)
 
 /**
  * Detect living monsters around the player.  The height to detect above and
- * below the player is context->value.dice, the width either side of the player
- * context->value.sides.
+ * below the player is context->y.  The width to either side of the player is
+ * context->x.
  */
 bool effect_handler_DETECT_LIVING_MONSTERS(effect_handler_context_t *context)
 {
@@ -1847,9 +1847,8 @@ bool effect_handler_DETECT_LIVING_MONSTERS(effect_handler_context_t *context)
  * Detect visible monsters around the player; note that this means monsters
  * which are in principle visible, not monsters the player can currently see.
  *
- * The height to detect above and
- * below the player is context->value.dice, the width either side of the player
- * context->value.sides.
+ * The height to detect above and below the player is context->y.  The width
+ * to either side of the player is context->x.
  */
 bool effect_handler_DETECT_VISIBLE_MONSTERS(effect_handler_context_t *context)
 {
@@ -1868,8 +1867,8 @@ bool effect_handler_DETECT_VISIBLE_MONSTERS(effect_handler_context_t *context)
 
 /**
  * Detect invisible monsters around the player.  The height to detect above and
- * below the player is context->value.dice, the width either side of the player
- * context->value.sides.
+ * below the player is context->y.  The width to either side of the player is
+ * context->x.
  */
 bool effect_handler_DETECT_INVISIBLE_MONSTERS(effect_handler_context_t *context)
 {
@@ -1887,8 +1886,8 @@ bool effect_handler_DETECT_INVISIBLE_MONSTERS(effect_handler_context_t *context)
 
 /**
  * Detect monsters susceptible to fear around the player.  The height to detect
- * above and below the player is context->value.dice, the width either side of
- * the player context->value.sides.
+ * above and below the player is context->y.  The width to either side of
+ * the player is context->x.
  */
 bool effect_handler_DETECT_FEARFUL_MONSTERS(effect_handler_context_t *context)
 {
@@ -1905,8 +1904,8 @@ bool effect_handler_DETECT_FEARFUL_MONSTERS(effect_handler_context_t *context)
 
 /**
  * Detect evil monsters around the player.  The height to detect above and
- * below the player is context->value.dice, the width either side of the player
- * context->value.sides.
+ * below the player is context->y.  The width to either side of the player
+ * is context->x.
  */
 bool effect_handler_DETECT_EVIL(effect_handler_context_t *context)
 {
@@ -1923,8 +1922,8 @@ bool effect_handler_DETECT_EVIL(effect_handler_context_t *context)
 
 /**
  * Detect monsters possessing a spirit around the player.
- * The height to detect above and below the player is context->value.dice,
- * the width either side of the player context->value.sides.
+ * The height to detect above and below the player is context->y.  The
+ * width to either side of the player is context->x.
  */
 bool effect_handler_DETECT_SOUL(effect_handler_context_t *context)
 {
@@ -1974,6 +1973,8 @@ bool effect_handler_IDENTIFY(effect_handler_context_t *context)
  */
 bool effect_handler_CREATE_STAIRS(effect_handler_context_t *context)
 {
+	int feat;
+
 	context->ident = true;
 
 	/* Only allow stairs to be created on empty floor */
@@ -1982,17 +1983,29 @@ bool effect_handler_CREATE_STAIRS(effect_handler_context_t *context)
 		return false;
 	}
 
-	/* Fails for persistent levels (for now) and arenas */
-	if (OPT(player, birth_levels_persist) || player->upkeep->arena_level) {
+	/*
+	 * Reject adding a staircase when it is impossible or on persistent
+	 * levels.  The persistent levels restriction could be dropped if
+	 * all of the side effects of adding a staircase in a persistent
+	 * level were handled (at a minimum, have to update what is in
+	 * cave->join).
+	 */
+	if (player->upkeep->arena_level
+			|| OPT(player, birth_levels_persist)
+			|| (feat = random_staircase_terrain(player->depth,
+			false, is_quest(player, player->depth),
+			OPT(player, birth_force_descend),
+			player->grid)) == FEAT_NONE) {
 		msg("Nothing happens!");
 		return false;
 	}
 
-	/* Push objects off the grid */
-	if (square_object(cave, player->grid))
+	/* As the stairs cannot hold objects, push any objects off the grid. */
+	if (square_object(cave, player->grid)) {
 		push_object(player->grid);
+	}
 
-	square_add_stairs(cave, player->grid, player->depth);
+	square_set_feat(cave, player->grid, feat);
 
 	return true;
 }
@@ -2127,7 +2140,8 @@ bool effect_handler_ENCHANT(effect_handler_context_t *context)
 bool effect_handler_RECHARGE(effect_handler_context_t *context)
 {
 	int i, t;
-	int strength = context->value.base;
+	int strength = context->value.base
+		+ damroll(context->value.dice, context->value.sides);
 	int itemmode = (USE_INVEN | USE_FLOOR | SHOW_RECHARGE);
 	struct object *obj;
 	bool used = false;
@@ -2478,7 +2492,7 @@ bool effect_handler_PROBE(effect_handler_context_t *context)
 			msg("%s has %d hit point%s.", m_name, mon->hp, (mon->hp == 1) ? "" : "s");
 
 			/* Learn all of the non-spell, non-treasure flags */
-			lore_do_probe(mon);
+			lore_do_probe(player, mon);
 
 			/* Probe worked */
 			probe = true;
@@ -2506,7 +2520,8 @@ bool effect_handler_PROBE(effect_handler_context_t *context)
 bool effect_handler_TELEPORT(effect_handler_context_t *context)
 {
 	struct loc start = loc(context->x, context->y);
-	int dis = context->value.base;
+	int dis = context->value.base
+		+ damroll(context->value.dice, context->value.sides);
 	int perc = context->value.m_bonus;
 	int pick;
 	struct loc grid;
@@ -2569,7 +2584,9 @@ bool effect_handler_TELEPORT(effect_handler_context_t *context)
 		dis = (MAX(vertical, horizontal) * perc) / 100;
 	}
 
-	/* Randomise the distance a little */
+	/*
+	 * Randomise the distance a little, besides what is allowed by the dice
+	 */
 	if (one_in_(2)) {
 		dis -= randint0(dis / 4);
 	} else {
@@ -3400,7 +3417,7 @@ bool effect_handler_TAP_DEVICE(effect_handler_context_t *context)
 	/* Turn energy into mana. */
 	if (energy < 36) {
 		/* Require a resonable amount of energy */
-		msg("That %s had no useable energy", item);
+		msg("That %s had no useable energy.", item);
 	} else {
 		/* If mana below maximum, increase mana and drain object. */
 		if (player->csp < player->msp) {
@@ -3590,8 +3607,9 @@ bool effect_handler_BIZARRE(effect_handler_context_t *context)
 
 /**
  * Dummy effect, to tell the effect code to pick one of the next
- * context->value.base effects at the player's selection or, if the effect
- * wasn't initiated by the player, at random.
+ * context->value.base + damroll(context->value.dice, context->value.sides)
+ * effects at the player's selection or, if the effect wasn't initiated by
+ * the player, at random.
  */
 bool effect_handler_SELECT(effect_handler_context_t *context)
 {

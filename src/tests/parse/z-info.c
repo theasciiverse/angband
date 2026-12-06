@@ -9,6 +9,7 @@
 
 
 int setup_tests(void **state) {
+	Rand_init();
 	*state = constants_parser.init();
 	return !*state;
 }
@@ -89,6 +90,22 @@ static int test_baddirective(void *state) {
 		ok; \
 	}
 
+#define TEST_CONSTANT_WITH_MAX(l,u,section,max) \
+	static int test_##l(void *s) { \
+		struct angband_constants *m = parser_priv(s); \
+		char buf[64]; \
+		errr r; \
+		int v = randint0(max + 1); \
+		snprintf(buf, sizeof(buf), "%s:%s:%d", section, u, v); \
+		r = parser_parse(s, buf); \
+		eq(m->l, v); \
+		eq(r, 0); \
+		snprintf(buf, sizeof(buf), "%s:%s:%d", section, u, max + 1); \
+		r = parser_parse(s, buf); \
+		eq(r, PARSE_ERROR_INVALID_VALUE); \
+		ok; \
+	}
+
 TEST_CONSTANT(level_monster_max, "monsters", "level-max")
 
 TEST_CONSTANT(alloc_monster_chance, "chance", "mon-gen")
@@ -103,7 +120,7 @@ TEST_CONSTANT(monster_group_dist, "group-dist", "mon-gen")
 
 TEST_CONSTANT(glyph_hardness, "break-glyph", "mon-play")
 TEST_CONSTANT(repro_monster_rate, "mult-rate", "mon-play")
-TEST_CONSTANT(life_drain_percent, "life-drain", "mon-play")
+TEST_CONSTANT_WITH_MAX(life_drain_percent, "life-drain", "mon-play", 100)
 TEST_CONSTANT(flee_range, "flee-range", "mon-play")
 TEST_CONSTANT(turn_range, "turn-range", "mon-play")
 
@@ -149,6 +166,7 @@ TEST_CONSTANT(max_sight, "max-sight", "player")
 TEST_CONSTANT(max_range, "max-range", "player")
 TEST_CONSTANT(start_gold, "start-gold", "player")
 TEST_CONSTANT(food_value, "food-value", "player")
+TEST_CONSTANT(lore_cast_threshold, "lore-cast-threshold", "player")
 
 TEST_CONSTANT(m_crit_debuff_toh, "debuff-toh", "melee-critical")
 TEST_CONSTANT(m_crit_chance_weight_scl, "chance-weight-scale", "melee-critical")
@@ -456,6 +474,7 @@ struct test tests[] = {
 	{ "max_range", test_max_range },
 	{ "start_gold", test_start_gold },
 	{ "food_value", test_food_value },
+	{ "lore_cast_threshold", test_lore_cast_threshold },
 	{ "m_crit_debuff_toh", test_m_crit_debuff_toh },
 	{ "m_crit_chance_weight_scl", test_m_crit_chance_weight_scl },
 	{ "m_crit_chance_toh_scl", test_m_crit_chance_toh_scl },

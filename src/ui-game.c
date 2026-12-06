@@ -27,7 +27,6 @@
 #include "init.h"
 #include "mon-lore.h"
 #include "mon-make.h"
-#include "obj-knowledge.h"
 #include "obj-util.h"
 #include "player-attack.h"
 #include "player-calcs.h"
@@ -138,7 +137,7 @@ struct cmd_info cmd_item[] =
  */
 struct cmd_info cmd_action[] =
 {
-	{ "Disarm a trap or chest", { 'D' }, CMD_DISARM, NULL, NULL, 0, NULL, NULL, NULL, 0 },
+	{ "Disarm a trap/chest; lock door", { 'D' }, CMD_DISARM, NULL, NULL, 0, NULL, NULL, NULL, 0 },
 	{ "Rest for a while", { 'R' }, CMD_NULL, textui_cmd_rest, NULL, 0, NULL, NULL, NULL, 0 },
 	{ "Look around", { 'l', 'x' }, CMD_NULL, do_cmd_look, NULL, 0, NULL, NULL, NULL, 0 },
 	{ "Target monster or location", { '*' }, CMD_NULL, textui_target, NULL, 0, NULL, NULL, NULL, 0 },
@@ -309,7 +308,7 @@ struct cmd_info cmd_debug_query[] =
 	{ "Feature", { 'F' }, CMD_WIZ_QUERY_FEATURE, NULL, player_can_debug_prereq, 0, NULL, NULL, NULL, 0 },
 	{ "Square flag", { 'q' }, CMD_WIZ_QUERY_SQUARE_FLAG, NULL, player_can_debug_prereq, 0, NULL, NULL, NULL, 0 },
 	{ "Noise and scent", { '_' }, CMD_WIZ_PEEK_NOISE_SCENT, NULL, player_can_debug_prereq, 0, NULL, NULL, NULL, 0 },
-	{ "Keystroke log", { 'L' }, CMD_WIZ_DISPLAY_KEYLOG, NULL, player_can_debug_prereq, 0, NULL, NULL, NULL, 0 },
+	{ "Keystroke log", { 'L' }, CMD_NULL, wiz_display_keylog, player_can_debug_prereq, 0, NULL, NULL, NULL, 0 },
 };
 
 struct cmd_info cmd_debug_misc[] =
@@ -515,13 +514,31 @@ size_t cmd_list_lookup_by_name(const char *name)
 void textui_process_command(void)
 {
 	int count = 0;
-	bool done = true;
+	bool done = true, saved;
 	ui_event e = textui_get_command(&count);
 	struct cmd_info *cmd = NULL;
 	unsigned char key = '\0';
 	int mode = OPT(player, rogue_like_commands) ? KEYMAP_MODE_ROGUE : KEYMAP_MODE_ORIG;
 
 	switch (e.type) {
+		case EVT_DISCONNECT:
+			/*
+			 * Try to save before exiting.  If the front end
+			 * provides a way to confirm with the player, check
+			 * with the player whether to proceed with the exit
+			 * when the save fails or to proceed with the game and
+			 * cancel disconnecting the UI.
+			 */
+			signals_protect(true);
+			saved = save_game_checked(false);
+			signals_protect(false);
+			if (!saved && disconnect_denier_hook
+					&& (*disconnect_denier_hook)()) {
+				terms_disconnecting = 0;
+				return;
+			}
+			textui_quit();
+			return;
 		case EVT_RESIZE: do_cmd_redraw(); return;
 		case EVT_MOUSE: textui_process_click(e); return;
 		case EVT_BUTTON:
@@ -649,8 +666,6 @@ void check_for_player_interrupt(game_event_type type, game_event_data *data,
 
 static void pre_turn_refresh(void)
 {
-	term *old = Term;
-	int j;
 	if (character_dungeon) {
 		/* Redraw map */
 		player->upkeep->redraw |= (PR_MAP | PR_STATE);
@@ -665,14 +680,8 @@ static void pre_turn_refresh(void)
 			move_cursor_relative(player->grid.y, player->grid.x);
 		}
 
-		for (j = 0; j < ANGBAND_TERM_MAX; j++) {
-			if (!angband_term[j]) continue;
-
-			Term_activate(angband_term[j]);
-			Term_fresh();
-		}
+		(void)Term_fresh_all();
 	}
-	Term_activate(old);
 }
 
 /**
@@ -720,12 +729,6 @@ static bool start_game(bool new_game)
 	if (player->is_dead || new_game) {
 		character_generated = false;
 		textui_do_birth();
-	} else {
-		/*
-		 * Bring the stock curse objects up-to-date with what the
-		 * player knows.
-		 */
-		update_player_object_knowledge(player);
 	}
 
 	/* Tell the UI we've started. */
@@ -1012,57 +1015,61 @@ bool savefile_name_already_used(const char *fname, bool make_safe,
 
 /**
  * Save the game.
+ *
+ * Assumes the player is alive.
  */
 void save_game(void)
 {
-	(void) save_game_checked();
+	signals_protect(true);
+	(void)save_game_checked(false);
+	signals_protect(false);
 }
 
 /**
  * Save the game.
  *
+ * \param is_dead specifies whether the character being saved is dead.
  * \return whether the save was successful.
  */
-bool save_game_checked(void)
+bool save_game_checked(bool is_dead)
 {
 	char path[1024];
 	bool result;
 
-	/* Disturb the player */
-	disturb(player);
+	if (!is_dead) {
+		/* Disturb the player */
+		disturb(player);
 
-	/* Clear messages */
-	event_signal(EVENT_MESSAGE_FLUSH);
+		/* Clear messages */
+		event_signal(EVENT_MESSAGE_FLUSH);
 
-	/* Handle stuff */
-	handle_stuff(player);
+		/* Handle stuff */
+		handle_stuff(player);
 
-	/* Message */
-	prt("Saving game...", 0, 0);
+		/* Message */
+		prt("Saving game...", 0, 0);
 
-	/* Refresh */
-	Term_fresh();
+		/* Refresh */
+		Term_fresh();
 
-	/* The player is not dead */
-	my_strcpy(player->died_from, "(saved)", sizeof(player->died_from));
+		/* The player is not dead */
+		my_strcpy(player->died_from, "(saved)",
+			sizeof(player->died_from));
 
-	/* Forbid suspend */
-	signals_ignore_tstp();
+		/* Save the player */
+		if (savefile_save(savefile)) {
+			prt("Saving game... done.", 0, 0);
+			result = true;
+		} else {
+			prt("Saving game... failed!", 0, 0);
+			result = false;
+		}
 
-	/* Save the player */
-	if (savefile_save(savefile)) {
-		prt("Saving game... done.", 0, 0);
-		result = true;
+		/* Refresh */
+		Term_fresh();
 	} else {
-		prt("Saving game... failed!", 0, 0);
-		result = false;
+		result = savefile_save(savefile);
 	}
-
-	/* Refresh */
-	Term_fresh();
-
-	/* Allow suspend again */
-	signals_handle_tstp();
 
 	/* Save the window prefs */
 	path_build(path, sizeof(path), ANGBAND_DIR_USER, "window.prf");
@@ -1074,15 +1081,18 @@ bool save_game_checked(void)
 
 	/* Save monster memory to user directory */
 	if (!lore_save("lore.txt")) {
-		msg("lore save failed!");
+		msg("Lore save failed!");
 		event_signal(EVENT_MESSAGE_FLUSH);
 	}
 
 	/* Refresh */
 	Term_fresh();
 
-	/* Note that the player is not dead */
-	my_strcpy(player->died_from, "(alive and well)", sizeof(player->died_from));
+	if (!is_dead) {
+		/* Note that the player is not dead */
+		my_strcpy(player->died_from, "(alive and well)",
+			sizeof(player->died_from));
+	}
 
 	return result;
 }
@@ -1115,11 +1125,11 @@ void close_game(bool prompt_failed_save)
 	/* Flush the input */
 	event_signal(EVENT_INPUT_FLUSH);
 
-	/* No suspending now */
-	signals_ignore_tstp();
-
 	/* Increase "icky" depth */
 	screen_save_depth++;
+
+	/* No suspending or user-initiated interruption now */
+	signals_protect(true);
 
 	/* Deal with the randarts file */
 	if (OPT(player, birth_randarts)) {
@@ -1129,27 +1139,29 @@ void close_game(bool prompt_failed_save)
 	/* Handle death or life */
 	if (player->is_dead) {
 		death_knowledge(player);
-		death_screen();
+		if (Term->mapped_flag && !terms_disconnecting) {
+			death_screen();
+		}
 
 		/* Save dead player */
-		while (prompting && !savefile_save(savefile)) {
-			if (!prompt_failed_save
+		while (prompting && !save_game_checked(true)) {
+			if (!prompt_failed_save || terms_disconnecting
 					|| !get_check("Saving failed.  Try again? ")) {
 				prompting = false;
-				msg("death save failed!");
+				msg("Death save failed!");
 				event_signal(EVENT_MESSAGE_FLUSH);
 			}
 		}
 	} else {
 		/* Save the game */
-		while (prompting && !save_game_checked()) {
-			if (!prompt_failed_save
+		while (prompting && !save_game_checked(false)) {
+			if (!prompt_failed_save || terms_disconnecting
 					|| !get_check("Saving failed.  Try again? ")) {
 				prompting = false;
 			}
 		}
 
-		if (Term->mapped_flag) {
+		if (Term->mapped_flag && !terms_disconnecting) {
 			struct keypress ch;
 
 			prt("Press Return (or Escape).", 0, 40);
@@ -1159,6 +1171,9 @@ void close_game(bool prompt_failed_save)
 		}
 	}
 
+	/* Allow suspending or user-initiated interruptions now */
+	signals_protect(false);
+
 	/* Wipe the monster list */
 	wipe_mon_list(cave, player);
 
@@ -1167,9 +1182,6 @@ void close_game(bool prompt_failed_save)
 
 	/* Tell the UI we're done with the game state */
 	event_signal(EVENT_LEAVE_GAME);
-
-	/* Allow suspending now */
-	signals_handle_tstp();
 }
 
 

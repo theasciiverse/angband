@@ -19,6 +19,7 @@
 #include "angband.h"
 #include "game-world.h"
 #include "init.h"
+#include "obj-knowledge.h"
 #include "savefile.h"
 #include "save-charoutput.h"
 #include "z-file.h"
@@ -386,6 +387,7 @@ bool savefile_save(const char *path)
 	ang_file *file;
 	char new_savefile[1024];
 	char old_savefile[1024];
+	bool ok = false;
 
 	/* Generate a CharOutput.txt, mainly for angband.live, when saving. */
 	(void) save_charoutput();
@@ -401,38 +403,38 @@ bool savefile_save(const char *path)
 	safe_setuid_drop();
 
 	if (file) {
-		if (file_write(file, (char *) &savefile_magic, 4)
-			&& file_write(file, (char *) &savefile_name, 4)) {
-			character_saved = try_save(file);
-		} else {
-			character_saved = false;
+		if (file_write(file, (char*)&savefile_magic, 4)
+				&& file_write(file, (char*)&savefile_name, 4)) {
+			ok = try_save(file);
 		}
-		file_close(file);
-	} else {
-		character_saved = false;
+		if (!file_close(file)) {
+			ok = false;
+		}
 	}
 
-	if (character_saved) {
-		bool err = false;
+	if (ok) {
+		/*
+		 * Moving the files about, if interrupted, could leave no save
+		 * file in place.
+		 */
+		character_saved = false;
 
 		safe_setuid_grab();
 
-		if (file_exists(path) && !file_move(path, old_savefile))
-			err = true;
-
-		if (!err) {
-			if (!file_move(new_savefile, path))
-				err = true;
-
-			if (err)
-				file_move(old_savefile, path);
-			else
-				file_delete(old_savefile);
+		if (file_exists(path) && !file_move(path, old_savefile)) {
+			ok = false;
+		} else if (!file_move(new_savefile, path)) {
+			ok = false;
+			(void)file_move(old_savefile, path);
+		} else {
+			(void)file_delete(old_savefile);
 		} 
 
 		safe_setuid_drop();
 
-		return err ? false : true;
+		character_saved = ok;
+
+		return ok;
 	}
 
 	/* Delete temp file if the save failed */
@@ -647,6 +649,27 @@ bool savefile_load(const char *path, bool cheat_death)
 			player->is_dead = false;
 			player->chp = player->mhp;
 			player->noscore |= NOSCORE_WIZARD;
+	}
+
+	if (!player->is_dead) {
+		/*
+		 * Bring the stock curse objects up-to-date with what the
+		 * player knows.
+		 */
+		update_player_object_knowledge(player);
+
+		/*
+		 * Reset the dungeon noise to what it was when the game was
+		 * saved.  Can skip that if the noise had not been calculated
+		 * yet:  the noise levels were all zero when the save happened
+		 * and that is what they are after the load calls cave_new().
+		 */
+		if (character_dungeon && (player->noise_grid.x
+				|| player->noise_grid.y)
+				&& square_in_bounds(cave, player->noise_grid)) {
+			make_noise(player, &player->noise_grid,
+				&player->noise_falloff);
+		}
 	}
 
 	/* Character is now "complete" */

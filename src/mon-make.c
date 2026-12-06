@@ -82,7 +82,7 @@ static void init_race_allocs(void) {
 		}
 	}
 
-	/* Calculate the cumultive level totals */
+	/* Calculate the cumulative level totals */
 	for (i = 1; i < z_info->max_depth; i++) {
 		/* Group by level */
 		num[i] += num[i - 1];
@@ -1506,7 +1506,7 @@ bool pick_and_place_distant_monster(struct chunk *c, struct loc to_avoid,
 
 	if (!attempts_left) {
 		if (OPT(player, cheat_xtra) || OPT(player, cheat_hear))
-			msg("Warning! Could not allocate a new monster.");
+			msg("Warning!  Could not allocate a new monster.");
 
 		return false;
 	}

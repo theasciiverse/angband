@@ -299,6 +299,9 @@ char angband_term_name[ANGBAND_TERM_MAX][16] =
 };
 
 uint32_t window_flag[ANGBAND_TERM_MAX];
+bool term_global_clear = false;
+volatile sig_atomic_t terms_disconnecting = 0;
+volatile sig_atomic_t terms_suspending = 0;
 
 int row_top_map[SIDEBAR_MAX] = {1, 4, 1};
 int row_bottom_map[SIDEBAR_MAX] = {1, 0, 0};
@@ -436,9 +439,9 @@ static errr term_win_copy(term_win *s, term_win *f, int w, int h)
 
 
 /**
- * Redraw all the terminals.
+ * Clear all the terminals.
  */
-extern errr Term_redraw_all(void)
+extern errr Term_clear_all(void)
 {
 	term *old = Term;
 	errr combined = 0;
@@ -448,13 +451,70 @@ extern errr Term_redraw_all(void)
 		errr one_result;
 
 		if (!angband_term[j]) continue;
-		(void) Term_activate(angband_term[j]);
-		one_result = Term_redraw();
+		(void)Term_activate(angband_term[j]);
+		one_result = Term_clear();
 		if (!one_result) {
 			combined = one_result;
 		}
 	}
-	(void) Term_activate(old);
+	(void)Term_activate(old);
+
+	return combined;
+}
+
+/**
+ * Make requested changes on all terminals.
+ */
+extern errr Term_fresh_all(void)
+{
+	term *old = Term;
+	errr combined = 0;
+	int j;
+
+	for (j = 0; j < ANGBAND_TERM_MAX; j++) {
+		errr one_result;
+
+		if (!angband_term[j]) continue;
+		(void)Term_activate(angband_term[j]);
+		one_result = Term_fresh();
+		if (!one_result) {
+			combined = one_result;
+		}
+	}
+	(void)Term_activate(old);
+
+	return combined;
+}
+
+/**
+ * Redraw all the terminals.
+ *
+ * Checks term_global_clear to avoid extra clearing operations for the front
+ * ends where it is true.
+ */
+extern errr Term_redraw_all(void)
+{
+	term *old = Term;
+	errr combined = 0;
+	bool first = true;
+	int j;
+
+	for (j = 0; j < ANGBAND_TERM_MAX; j++) {
+		errr one_result;
+
+		if (!angband_term[j]) continue;
+		(void)Term_activate(angband_term[j]);
+		Term->total_erase = true;
+		if (!term_global_clear || first) {
+			Term->xtra_clear = true;
+			first = false;
+		}
+		one_result = Term_fresh();
+		if (!one_result) {
+			combined = one_result;
+		}
+	}
+	(void)Term_activate(old);
 
 	return combined;
 }
@@ -1746,12 +1806,15 @@ errr Term_fresh(void)
 	if (!Term->text_hook) Term->text_hook = Term_text_hack;
 	if (!Term->pict_hook) Term->pict_hook = Term_pict_hack;
 
-
-	/* Handle "total erase" */
-	if (Term->total_erase) {
+	if (Term->xtra_clear) {
 		/* Physically erase the entire window */
 		Term_xtra(TERM_XTRA_CLEAR, 0);
 
+		/* Forget */
+		Term->xtra_clear = false;
+	}
+
+	if (Term->total_erase) {
 		/* Clear all "cursor" data */
 		old->cv = old->cu = false;
 		old->cx = old->cy = 0;
@@ -2121,34 +2184,43 @@ errr Term_addch(int a, wchar_t c)
  */
 errr Term_addstr(int n, int a, const char *buf)
 {
-	int k;
-
-	int w = Term->wid;
-
+	int w = Term->wid, k;
 	errr res = 0;
-
 	wchar_t s[1024];
+	size_t nc;
 
-	/* Copy to a rewriteable string */
- 	text_mbstowcs(s, buf, 1024);
+	assert(w > 0);
 
 	/* Handle "unusable" cursor */
 	if (Term->scr->cu) return (-1);
 
-	/* Obtain maximal length */
-	k = (n < 0) ? (w + 1) : n;
+	/* Convert to wide characters */
+	nc = text_mbstowcs(s, buf, 1024);
+	if (nc == (size_t)-1) {
+		return -1;
+	}
+	if (nc == 0) {
+		return 0;
+	}
+	k = (int)nc;
 
-	/* Obtain the usable string length */
-	for (n = 0; (n < k) && s[n]; n++) /* loop */;
+	/* Obtain maximal length */
+	if (n < 0) {
+		if (k > w) {
+			k = w + 1;
+		}
+	} else if (k > n) {
+		k = n;
+	}
 
 	/* React to reaching the edge of the screen */
-	if (Term->scr->cx + n >= w) res = n = w - Term->scr->cx;
+	if (Term->scr->cx + k >= w) res = k = w - Term->scr->cx;
 
-	/* Queue the first "n" characters for display */
-	Term_queue_chars(Term->scr->cx, Term->scr->cy, n, a, s);
+	/* Queue the first "k" characters for display */
+	Term_queue_chars(Term->scr->cx, Term->scr->cy, k, a, s);
 
 	/* Advance the cursor */
-	Term->scr->cx += n;
+	Term->scr->cx += k;
 
 	/* Notice "Useless" cursor */
 	if (res) Term->scr->cu = 1;
@@ -2313,9 +2385,7 @@ errr Term_erase(int x, int y, int n)
 
 
 /**
- * Clear the entire window, and move to the top left corner
- *
- * Note the use of the special "total_erase" code
+ * Clear the terminal's contents, and move to the top left corner
  */
 errr Term_clear(void)
 {
@@ -2355,9 +2425,6 @@ errr Term_clear(void)
 	Term->y1 = 0;
 	Term->y2 = h - 1;
 
-	/* Force "total erase" */
-	Term->total_erase = true;
-
 	/* Success */
 	return (0);
 }
@@ -2371,14 +2438,12 @@ errr Term_clear(void)
  */
 errr Term_redraw(void)
 {
-	/* Force "total erase" */
+	/* Force all the contents to be sent and a clear by the front end. */
 	Term->total_erase = true;
+	Term->xtra_clear = true;
 
 	/* Refresh */
-	Term_fresh();
-
-	/* Success */
-	return (0);
+	return Term_fresh();
 }
 
 
@@ -2568,9 +2633,13 @@ errr Term_keypress(keycode_t k, uint8_t mods)
 	}
 
 	/* Store the char, advance the queue */
-	Term->key_queue[Term->key_head].type = EVT_KBRD;
-	Term->key_queue[Term->key_head].key.code = k;
-	Term->key_queue[Term->key_head].key.mods = mods;
+	Term->key_queue[Term->key_head] = (ui_event){
+		.key = {
+			.type = EVT_KBRD,
+			.code = k,
+			.mods = mods
+		}
+	};
 	Term->key_head++;
 
 	/* Circular queue, handle wrap */
@@ -2588,18 +2657,22 @@ errr Term_keypress(keycode_t k, uint8_t mods)
  */
 errr Term_mousepress(int x, int y, char button)/*, uint8_t mods);*/
 {
-	/* Store the char, advance the queue */
-	Term->key_queue[Term->key_head].type = EVT_MOUSE;
-	Term->key_queue[Term->key_head].mouse.x = x;
-	Term->key_queue[Term->key_head].mouse.y = y;
-	/* XXX for now I encode the mods into the button number, so I would
-	 * not have to worry about the other platforms, when all platforms set
-	 * mods, this code should be replaced with :
-	 * Term->key_queue[Term->key_head].mouse.button = button;
-	 * Term->key_queue[Term->key_head].mouse.mods = mods;
-	 */
-	Term->key_queue[Term->key_head].mouse.button = (button & 0x0F);
-	Term->key_queue[Term->key_head].mouse.mods = ((button & 0xF0)>>4);
+	/* Store the press, advance the queue */
+	Term->key_queue[Term->key_head] = (ui_event){
+		.mouse = {
+			.type   = EVT_MOUSE,
+			.x      = x,
+			.y      = y,
+			/* XXX for now I encode the mods into the button number, so I would
+			* not have to worry about the other platforms, when all platforms set
+			* mods, this code should be replaced with :
+			* .button = button,
+			* .mods = mods
+			*/
+			.button = (button & 0x0F),
+			.mods   = (button & 0xF0) >> 4
+		}
+	};
 
 	Term->key_head++;
 
@@ -2617,17 +2690,13 @@ errr Term_mousepress(int x, int y, char button)/*, uint8_t mods);*/
 /**
  * Add a keypress to the FRONT of the "queue"
  */
-errr Term_key_push(int k)
+errr Term_key_push(keycode_t k, uint8_t mods)
 {
-	ui_event ke;
+	if (!k) return -1;
 
-	if (!k) return (-1);
-
-	ke.type = EVT_KBRD;
-	ke.key.code = k;
-	ke.key.mods = 0;
-
-	return Term_event_push(&ke);
+	return Term_event_push(&(ui_event){
+		.key = { .type = EVT_KBRD, .code = k, .mods = mods }
+	});
 }
 
 errr Term_event_push(const ui_event *ke)
@@ -2650,18 +2719,23 @@ errr Term_event_push(const ui_event *ke)
 }
 
 
-
-
-
 /**
- * Check for a pending keypress on the key queue.
+ * Check for a pending event on the active terminal's input queue.
  *
- * Store the keypress, if any, in "ch", and return "0".
+ * Store the event, if any, in "ch", and return "0".
  * Otherwise store "zero" in "ch", and return "1".
  *
- * Wait for a keypress if "wait" is true.
+ * If terms_disconnecting is nonzero, the returned value is "0".  This
+ * function will never wait in that case or request more input events
+ * from the underlying terminal driver.  When disconnecting, ch->type will be
+ * set to EVT_DISCONNECT if there is no pending input in the terminal's queue.
  *
- * Remove the keypress if "take" is true.
+ * If "wait" is true, terms_disconnecting is zero, and the terminal has no
+ * queued input events, more input events will be requested from the
+ * underlying terminal driver and this function will wait until there is
+ * something in the terminal's input queue.
+ *
+ * Remove the input event if "take" is true.
  */
 errr Term_inkey(ui_event *ch, bool wait, bool take)
 {
@@ -2669,36 +2743,47 @@ errr Term_inkey(ui_event *ch, bool wait, bool take)
 	memset(ch, 0, sizeof *ch);
 
 	/* Get bored */
-	if (!Term->never_bored)
+	if (!Term->never_bored && !terms_disconnecting) {
 		/* Process random events */
 		Term_xtra(TERM_XTRA_BORED, 0);
+	}
 
-	/* Wait or not */
-	if (wait)
-		/* Process pending events while necessary */
-		while (Term->key_head == Term->key_tail)
-			/* Process events (wait for one) */
-			Term_xtra(TERM_XTRA_EVENT, true);
-	else
-		/* Process pending events if necessary */
-		if (Term->key_head == Term->key_tail)
+	if (Term->key_head == Term->key_tail) {
+		if (wait) {
+			do {
+				if (terms_disconnecting) {
+					ch->type = EVT_DISCONNECT;
+					return 0;
+				}
+
+				/* Process events (wait for one) */
+				Term_xtra(TERM_XTRA_EVENT, true);
+			} while (Term->key_head == Term->key_tail);
+		} else {
+			if (terms_disconnecting) {
+				ch->type = EVT_DISCONNECT;
+				return 0;
+			}
+
 			/* Process events (do not wait) */
 			Term_xtra(TERM_XTRA_EVENT, false);
 
-	/* No keys are ready */
-	if (Term->key_head == Term->key_tail) return (1);
+			/* No keys are ready */
+			if (Term->key_head == Term->key_tail) return 1;
+		}
+	}
 
 	/* Extract the next keypress */
 	(*ch) = Term->key_queue[Term->key_tail];
 
-	/* sketchy key loggin */
+	/* sketchy key logging */
 	log_keypress(*ch);
 
 	/* If requested, advance the queue, wrap around if necessary */
 	if (take && (++Term->key_tail == Term->key_size)) Term->key_tail = 0;
 
 	/* Success */
-	return (0);
+	return 0;
 }
 
 

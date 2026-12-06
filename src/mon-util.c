@@ -79,7 +79,10 @@ const char *describe_race_flag(int flag)
 /**
  * Create a mask of monster flags of a specific type.
  *
- * \param f is the flag array we're filling
+ * \param f is the flag array we're filling.  Given the contents of ..., the
+ * result in f is known at compile time:  it only depends on ... and what is
+ * in list-mon-race-flags.h.  So, if used repeatedly, compute the result once
+ * and memorize it for later use.
  * \param ... is the list of flags we're looking for
  *
  * N.B. RFT_MAX must be the last item in the ... list
@@ -95,7 +98,7 @@ void create_mon_flag_mask(bitflag *f, ...)
 	va_start(args, f);
 
 	/* Process each type in the va_args */
-    for (i = va_arg(args, int); i != RFT_MAX; i = va_arg(args, int)) {
+	for (i = va_arg(args, int); i != RFT_MAX; i = va_arg(args, int)) {
 		for (rf = monster_flag_table; rf->index < RF_MAX; rf++)
 			if (rf->type == i)
 				rf_on(f, rf->index);
@@ -359,7 +362,8 @@ void update_mon(struct monster *mon, struct chunk *c, bool full)
 			/* Use "infravision" */
 			if (d <= player->state.see_infra) {
 				/* Learn about warm/cold blood */
-				rf_on(lore->flags, RF_COLD_BLOOD);
+				lore_learn_flag(lore, player, mon->race,
+					RF_COLD_BLOOD);
 
 				/* Handle "warm blooded" monsters */
 				if (!rf_has(mon->race->flags, RF_COLD_BLOOD)) {
@@ -371,7 +375,8 @@ void update_mon(struct monster *mon, struct chunk *c, bool full)
 			/* Use illumination */
 			if (square_isseen(c, mon->grid)) {
 				/* Learn about invisibility */
-				rf_on(lore->flags, RF_INVISIBLE);
+				lore_learn_flag(lore, player, mon->race,
+					RF_INVISIBLE);
 
 				/* Handle invisibility */
 				if (monster_is_invisible(mon)) {
@@ -419,8 +424,7 @@ void update_mon(struct monster *mon, struct chunk *c, bool full)
 				player->upkeep->redraw |= (PR_HEALTH);
 
 			/* Count "fresh" sightings */
-			if (lore->sights < SHRT_MAX)
-				lore->sights++;
+			lore_record_sighting(lore, player, mon->race);
 
 			/* Window stuff */
 			player->upkeep->redraw |= PR_MONLIST;
@@ -710,14 +714,12 @@ bool monster_can_see(struct chunk *c, struct monster *mon, struct loc grid)
  */
 void become_aware(struct chunk *c, struct monster *mon)
 {
-	struct monster_lore *lore = get_lore(mon->race);
-
 	if (mflag_has(mon->mflag, MFLAG_CAMOUFLAGE)) {
+		struct monster_lore *lore = get_lore(mon->race);
 		mflag_off(mon->mflag, MFLAG_CAMOUFLAGE);
 
 		/* Learn about mimicry */
-		if (rf_has(mon->race->flags, RF_UNAWARE))
-			rf_on(lore->flags, RF_UNAWARE);
+		lore_learn_flag(lore, player, mon->race, RF_UNAWARE);
 
 		/* Delete any false items */
 		if (mon->mimicked_obj) {
@@ -830,7 +832,7 @@ void update_smart_learn(struct monster *mon, struct player *p, int flag,
 
 	/* Learn the element */
 	if (element_ok)
-		mon->known_pstate.el_info[element].res_level
+		mon->known_pstate.res_level[element]
 			= p->state.el_info[element].res_level;
 }
 
@@ -996,7 +998,7 @@ void monster_death(struct monster *mon, struct player *p, bool stats)
 
 	/* Take note of any dropped treasure */
 	if (visible && (dump_item || dump_gold))
-		lore_treasure(mon, dump_item, dump_gold);
+		lore_treasure(p, mon, dump_item, dump_gold);
 
 	/* Update monster list window */
 	p->upkeep->redraw |= PR_MONLIST;
@@ -1116,15 +1118,7 @@ static void player_kill_monster(struct monster *mon, struct player *p,
 
 	/* Recall even invisible uniques or winners */
 	if (monster_is_visible(mon) || monster_is_unique(mon)) {
-		/* Count kills this life */
-		if (lore->pkills < SHRT_MAX) lore->pkills++;
-
-		/* Count kills in all lives */
-		if (lore->tkills < SHRT_MAX) lore->tkills++;
-
-		/* Update lore and tracking */
-		lore_update(mon->race, lore);
-		monster_race_track(p->upkeep, mon->race);
+		lore_record_player_victory(lore, p, mon->race);
 	}
 
 	/* Delete the monster */
@@ -1471,13 +1465,26 @@ void steal_monster_item(struct monster *mon, int midx)
 
 		/* Try and steal */
 		if (monster_reaction < steal_skill) {
+			/* Success! */
 			int wake = 35 - player->state.skills[SKILL_STEALTH];
 
-			/* Success! */
+			/*
+			 * Track thefts from the monster's own drop without
+			 * wrapping the counter around.  This is sloppy if the
+			 * monster can pick up or steal and is not a unique:
+			 * cannot distinguish this monster's drop and items
+			 * picked up or stolen that are from another monster
+			 * of the same race.
+			 */
+			if (obj->origin_race == mon->race
+					&& lore->thefts < 65535) {
+				lore->thefts++;
+			}
+
 			obj->held_m_idx = 0;
 			pile_excise(&mon->held_obj, obj);
 			if (tval_is_money(obj)) {
-				msg("You steal %d gold pieces worth of treasure.", obj->pval);
+				msg("You steal treasure worth %d gold pieces.", obj->pval);
 				player->au += obj->pval;
 				player->upkeep->redraw |= (PR_GOLD);
 				delist_object(cave, obj);
@@ -1499,9 +1506,6 @@ void steal_monster_item(struct monster *mon, int midx)
 					inven_carry(player, obj, true, true);
 				}
 			}
-
-			/* Track thefts */
-			lore->thefts++;
 
 			/* Monster wakes a little */
 			mon_dec_timed(mon, MON_TMD_SLEEP, wake, MON_TMD_FLG_NOTIFY);
@@ -1589,6 +1593,8 @@ static bool monster_base_shape_okay(struct monster_race *race)
  */
 bool monster_change_shape(struct monster *mon)
 {
+	static bitflag summon_mask[RSF_SIZE];
+	static bool initialize_mask = true;
 	struct monster_shape *shape = mon->race->shapes;
 	struct monster_race *race = NULL;
 
@@ -1623,9 +1629,15 @@ bool monster_change_shape(struct monster *mon)
 		int i, poss = 0, which, index, summon_type;
 		const struct monster_spell *spell;
 
+		if (initialize_mask) {
+			create_mon_spell_mask(summon_mask, RST_SUMMON,
+				RST_NONE);
+			initialize_mask = false;
+		}
+
 		/* Extract the summon spells */
-		create_mon_spell_mask(summon_spells, RST_SUMMON, RST_NONE);
-		rsf_inter(summon_spells, mon->race->spell_flags);
+		rsf_copy(summon_spells, mon->race->spell_flags);
+		rsf_inter(summon_spells, summon_mask);
 
 		/* Count possibilities */
 		for (i = rsf_next(summon_spells, FLAG_START); i != FLAG_END;

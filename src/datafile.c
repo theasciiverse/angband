@@ -42,15 +42,6 @@ const char *parser_error_str[PARSE_ERROR_MAX] = {
  * Angband datafile parsing routines
  * ------------------------------------------------------------------------ */
 
-static void print_error(struct file_parser *fp, struct parser *p) {
-	struct parser_state s;
-	parser_getstate(p, &s);
-	msg("Parse error in %s line %d column %d: %s: %s", fp->name,
-	           s.line, s.col, s.msg, parser_error_str[s.error]);
-	event_signal(EVENT_MESSAGE_FLUSH);
-	quit_fmt("Parse error in %s line %d column %d.", fp->name, s.line, s.col);
-}
-
 errr run_parser(struct file_parser *fp) {
 	struct parser *p = fp->init();
 	errr r;
@@ -58,17 +49,13 @@ errr run_parser(struct file_parser *fp) {
 		return PARSE_ERROR_GENERIC;
 	}
 	r = fp->run(p);
-	if (r) {
-		print_error(fp, p);
-		return r;
-	}
-	r = fp->finish(p);
-	if (r) {
-		msg("Parser finish error in %s: %s", fp->name,
-			(r > 0 && r < PARSE_ERROR_MAX) ?
-			parser_error_str[r] : "unspecified error");
-		event_signal(EVENT_MESSAGE_FLUSH);
-		quit_fmt("Parser finish error in %s.", fp->name);
+	if (!r) {
+		r = fp->finish(p);
+		if (r) {
+			plog_fmt("Parser finish error in %s: %s", fp->name,
+				(r > 0 && r < PARSE_ERROR_MAX) ?
+				parser_error_str[r] : "unspecified error");
+		}
 	}
 	return r;
 }
@@ -76,6 +63,10 @@ errr run_parser(struct file_parser *fp) {
 /**
  * The basic file parsing function.  Attempt to load filename through
  * parser and perform a quit if the file is not found.
+ *
+ * \return PARSE_ERROR_NONE if no errors occurred.  Otherwise, return the
+ * PARSE_ERROR_* constant for the first error detected.  In that case,
+ * calling parser_getstate() will return the context of that error.
  */
 errr parse_file_quit_not_found(struct parser *p, const char *filename) {
 	errr parse_err = parse_file(p, filename);
@@ -88,12 +79,19 @@ errr parse_file_quit_not_found(struct parser *p, const char *filename) {
 
 /**
  * The basic file parsing function.
+ *
+ * \return PARSE_ERROR_NONE if no errors occurred.  Otherwise, return the
+ * PARSE_ERROR_* constant for the first error detected.  In that case,
+ * calling parser_getstate() will return the context of that error.
  */
 errr parse_file(struct parser *p, const char *filename) {
 	char path[1024];
 	char buf[1024];
+	char firstmsg[1024] = "";
 	ang_file *fh;
-	errr r = 0;
+	errr firste = 0;
+	unsigned int firstl = 0, firstc = 0;
+	int maxe = get_parser_error_limit(), counte = 0;
 
 	/* The player can put a customised file in the user directory */
 	path_build(path, sizeof(path), ANGBAND_DIR_USER, format("%s.txt",
@@ -113,12 +111,34 @@ errr parse_file(struct parser *p, const char *filename) {
 
 	/* Parse it */
 	while (file_getl(fh, buf, sizeof(buf))) {
-		r = parser_parse(p, buf);
-		if (r)
-			break;
+		errr r = parser_parse(p, buf);
+
+		if (r) {
+			struct parser_state s;
+
+			parser_getstate(p, &s);
+			if (!firste) {
+				firste = r;
+				firstl = s.line;
+				firstc = s.col;
+				my_strcpy(firstmsg, s.msg, sizeof(firstmsg));
+			}
+			plog_fmt("Parse error in %s line %d column %d: %s: %s",
+				path, s.line, s.col, s.msg,
+				parser_error_str[s.error]);
+			if (maxe) {
+				if (counte >= maxe - 1) {
+					break;
+				}
+				++counte;
+			}
+		}
 	}
 	file_close(fh);
-	return r;
+	if (firste) {
+		parser_setstate(p, firste, firstl, firstc, firstmsg);
+	}
+	return firste;
 }
 
 void cleanup_parser(struct file_parser *fp)
@@ -302,14 +322,16 @@ errr grab_int_value(int *value, const char **value_type,
  */
 errr grab_int_range(int *lo, int *hi, const char *range, const char *sep)
 {
-	char *pe;
-	long lv1 = strtol(range, &pe, 10), lv2;
+	const char *pe;
+	char *next_pe;
+	long lv1 = strtol(range, &next_pe, 10), lv2;
 
 	/*
 	 * Reject INT_MIN and INT_MAX as well so don't have to check errno in
 	 * order to recognize overflow when sizeof(int) == sizeof(long).
 	 */
-	if (pe == range || !isspace(*pe) || lv1 <= INT_MIN || lv1 >= INT_MAX) {
+	pe = next_pe;
+	if (pe == range || !isspace((unsigned char)*pe) || lv1 <= INT_MIN || lv1 >= INT_MAX) {
 		return PARSE_ERROR_INVALID_VALUE;
 	}
 	range = pe;
@@ -325,13 +347,13 @@ errr grab_int_range(int *lo, int *hi, const char *range, const char *sep)
 			return PARSE_ERROR_INVALID_VALUE;
 		}
 		range = pe + strlen(sep);
-		if (!isspace(*range)) {
+		if (!isspace((unsigned char)*range)) {
 			return PARSE_ERROR_INVALID_VALUE;
 		}
 	}
-	lv2 = strtol(range, &pe, 10);
-	if (pe == range || !contains_only_spaces(pe) || lv2 <= INT_MIN
-			|| lv2 >= INT_MAX) {
+	lv2 = strtol(range, &next_pe, 10);
+	if (next_pe == range || !contains_only_spaces(next_pe)
+			|| lv2 <= INT_MIN || lv2 >= INT_MAX) {
 		return PARSE_ERROR_INVALID_VALUE;
 	}
 	*lo = (int)lv1;
@@ -460,38 +482,53 @@ errr remove_flag(bitflag *flags, const size_t size, const char **flag_table,
  * Write the flag lines for a set of flags.
  */
 void write_flags(ang_file *fff, const char *intro_text, const bitflag *flags,
-					   int flag_size, const char *names[])
+		int flag_size, const char *names[])
 {
 	int flag;
-	char buf[1024] = "";
+	char buf[240];
 	int pointer = 0;
 
-	/* Write flag name list */
+	/* Write the flags, keeping track of where we are */
 	for (flag = flag_next(flags, flag_size, FLAG_START); flag != FLAG_END;
-		 flag = flag_next(flags, flag_size, flag + 1)) {
-
-		/* Write the flags, keeping track of where we are */
-		if (strlen(buf)) {
-			my_strcat(buf, " | ", sizeof(buf));
-			pointer += 3;
-		}
+			flag = flag_next(flags, flag_size, flag + 1)) {
+		size_t lflag;
 
 		/* If no name, we're past the real flags */
 		if (!names[flag]) break;
-		my_strcat(buf, names[flag], sizeof(buf));
-		pointer += strlen(names[flag]);
+
+		lflag = strlen(names[flag]);
+		if (pointer) {
+			if (3 + lflag < sizeof(buf) - pointer) {
+				(void)memcpy(buf + pointer, " | ", 3);
+				pointer += 3;
+				(void)memcpy(buf + pointer, names[flag], lflag);
+				pointer += (int)lflag;
+			} else {
+				buf[pointer] = '\0';
+				file_putf(fff, "%s%s | %s\n", intro_text, buf,
+					names[flag]);
+				pointer = 0;
+			}
+		} else if (lflag < sizeof(buf)) {
+			(void)memcpy(buf, names[flag], lflag);
+			pointer = (int)lflag;
+		} else {
+			file_putf(fff, "%s%s\n", intro_text, names[flag]);
+		}
 
 		/* Move to a new line if this one is long enough */
 		if (pointer >= 60) {
+			buf[pointer] = '\0';
 			file_putf(fff, "%s%s\n", intro_text, buf);
-			my_strcpy(buf, "", sizeof(buf));
 			pointer = 0;
 		}
 	}
 
 	/* Print remaining flags if any */
-	if (pointer)
+	if (pointer) {
+		buf[pointer] = '\0';
 		file_putf(fff, "%s%s\n", intro_text, buf);
+	}
 }
 
 /**
@@ -499,8 +536,9 @@ void write_flags(ang_file *fff, const char *intro_text, const bitflag *flags,
  */
 void write_mods(ang_file *fff, const int values[])
 {
+	const char *intro_text = "values:";
 	size_t i;
-	char buf[1024] = "";
+	char buf[240];
 	int pointer = 0;
 
 	static const char *obj_mods[] = {
@@ -515,41 +553,62 @@ void write_mods(ang_file *fff, const int values[])
 
 	/* Write value list */
 	for (i = 0; i < OBJ_MOD_MAX; i++) {
+		char val[16];
+		size_t lname, lval;
+
 		/* If no value, don't write */
 		if (values[i] == 0) continue;
 
-		/* If this line contains something, write a divider */
-		if (strlen(buf)) {
-			my_strcat(buf, " | ", sizeof(buf));
-			pointer += 3;
-		}
-
 		/* Write the name and value */
-		my_strcat(buf, obj_mods[i], sizeof(buf));
-		pointer += strlen(obj_mods[i]);
-		my_strcat(buf, format("[%d]", values[i]), sizeof(buf));
-		pointer += 5;
+		lname = strlen(obj_mods[i]);
+		lval = strnfmt(val, sizeof(val), "[%d]", values[i]);
+		if (pointer) {
+			if (3 + lname + lval < sizeof(buf) - pointer) {
+				(void)memcpy(buf + pointer, " | ", 3);
+				pointer += 3;
+				(void)memcpy(buf + pointer, obj_mods[i], lname);
+				pointer += lname;
+				(void)memcpy(buf + pointer, val, lval);
+				pointer += lval;
+			} else {
+				buf[pointer] = '\0';
+				file_putf(fff, "%s%s | %s%s\n", intro_text, buf,
+					obj_mods[i], val);
+				pointer = 0;
+			}
+		} else if (lname + lval < sizeof(buf)) {
+			(void)memcpy(buf, obj_mods[i], lname);
+			pointer = lname;
+			(void)memcpy(buf + pointer, val, lval);
+			pointer += lval;
+		} else {
+			file_putf(fff, "%s%s%s\n", intro_text, obj_mods[i],
+				val);
+		}
 
 		/* Move to a new line if this one is long enough */
 		if (pointer >= 60) {
-			file_putf(fff, "%s%s\n", "values:", buf);
-			my_strcpy(buf, "", sizeof(buf));
+			buf[pointer] = '\0';
+			file_putf(fff, "%s%s\n", intro_text, buf);
 			pointer = 0;
 		}
 	}
 
 	/* Print remaining values if any */
-	if (pointer)
-		file_putf(fff, "%s%s\n", "values:", buf);
+	if (pointer) {
+		buf[pointer] = '\0';
+		file_putf(fff, "%s%s\n", intro_text, buf);
+	}
 }
 
 /**
- * Write value lines for a set of modifiers.
+ * Write value lines for a set of resistances.
  */
 void write_elements(ang_file *fff, const struct element_info *el_info)
 {
+	const char *intro_text = "values:";
 	size_t i;
-	char buf[1024] = "";
+	char buf[240];
 	int pointer = 0;
 
 	static const char *element_names[] = {
@@ -561,32 +620,55 @@ void write_elements(ang_file *fff, const struct element_info *el_info)
 
 	/* Write value list */
 	for (i = 0; i < ELEM_MAX; i++) {
+		char val[16];
+		size_t lname, lval;
+
 		/* If no value, don't write */
 		if (el_info[i].res_level == 0) continue;
 
-		/* If this line contains something, write a divider */
-		if (strlen(buf)) {
-			my_strcat(buf, " | ", sizeof(buf));
-			pointer += 3;
-		}
-
 		/* Write the name and value */
-		my_strcat(buf, format("RES_%s", element_names[i]), sizeof(buf));
-		pointer += strlen(element_names[i]) + 4;
-		my_strcat(buf, format("[%d]", el_info[i].res_level), sizeof(buf));
-		pointer += 5;
+		lname = strlen(element_names[i]);
+		lval = strnfmt(val, sizeof(val), "[%d]", el_info[i].res_level);
+		if (pointer) {
+			if (7 + lname + lval < sizeof(buf) - pointer) {
+				(void)memcpy(buf + pointer, " | RES_", 7);
+				pointer += 7;
+				(void)memcpy(buf + pointer, element_names[i],
+					lname);
+				pointer += lname;
+				(void)memcpy(buf + pointer, val, lval);
+				pointer += lval;
+			} else {
+				buf[pointer] = '\0';
+				file_putf(fff, "%s%s | RES_%s%s\n", intro_text,
+					buf, element_names[i], val);
+				pointer = 0;
+			}
+		} else if (4 + lname + lval < sizeof(buf)) {
+			(void)memcpy(buf, "RES_", 4);
+			pointer = 4;
+			(void)memcpy(buf + pointer, element_names[i], lname);
+			pointer += lname;
+			(void)memcpy(buf + pointer, val, lval);
+			pointer += lval;
+		} else {
+			file_putf(fff, "%sRES_%s%s\n", intro_text,
+				element_names[i], val);
+		}
 
 		/* Move to a new line if this one is long enough */
 		if (pointer >= 60) {
-			file_putf(fff, "%s%s\n", "values:", buf);
-			my_strcpy(buf, "", sizeof(buf));
+			buf[pointer] = '\0';
+			file_putf(fff, "%s%s\n", intro_text, buf);
 			pointer = 0;
 		}
 	}
 
 	/* Print remaining values if any */
-	if (pointer)
-		file_putf(fff, "%s%s\n", "values:", buf);
+	if (pointer) {
+		buf[pointer] = '\0';
+		file_putf(fff, "%s%s\n", intro_text, buf);
+	}
 }
 
 /**

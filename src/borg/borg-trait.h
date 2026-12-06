@@ -270,11 +270,16 @@ enum {
     BI_WK_DEMON,
     BI_WK_DRAGON,
     BI_W_IMPACT,
-    BI_WB_ACID,
-    BI_WB_ELEC,
-    BI_WB_FIRE,
-    BI_WB_COLD,
-    BI_WB_POIS,
+    BI_WB_ACID2,
+    BI_WB_ELEC2,
+    BI_WB_FIRE2,
+    BI_WB_COLD2,
+    BI_WB_POIS2,
+    BI_WB_ACID3,
+    BI_WB_ELEC3,
+    BI_WB_FIRE3,
+    BI_WB_COLD3,
+    BI_WB_POIS3,
     BI_APHASE,
     BI_ATELEPORT,
     BI_AESCAPE,
@@ -333,145 +338,6 @@ enum {
 
     BI_MAX
 };
-
-struct borg_best
-{
-    bool    home;
-    uint8_t tval; /* Item type */
-    uint8_t sval; /* Item sub-type */
-    int16_t pval; /* Item extra-info */
-};
-
-struct goals {
-    /* goals */
-    int16_t type; /* Flowing (goal type) */
-
-    struct loc g; /* Goal location */
-
-    bool rising; /* returning to town */
-    bool leaving; /* leaving the level */
-    bool fleeing; /* fleeing the level */
-    bool fleeing_lunal; /* fleeing the level in lunal */
-    bool fleeing_munchkin; /* Fleeing level while in munchkin Mode */
-    bool fleeing_to_town; /* Fleeing the level to town */
-    bool ignoring; /* ignoring monsters */
-    bool less; /* return to, but don't use, the next up stairs */
-
-    int recalling; /* waiting for recall, guessing turns left */
-    int descending; /* waiting for deep descent */
-
-    int16_t shop; /* Next shop to visit */
-    int16_t ware; /* Next item to buy there */
-    int16_t item; /* Next item to sell there */
-
-    bool    do_best;
-    struct borg_best *best_item;
-};
-
-struct temp {
-    /* time stamps for processing see invisible */
-    int16_t need_see_invis;
-    int16_t see_inv;
-
-    bool res_fire;
-    bool res_cold;
-    bool res_acid;
-    bool res_elec;
-    bool res_pois;
-
-    bool prot_from_evil;
-    bool fast;
-    bool bless;
-    bool hero;
-    bool berserk;
-    bool fastcast;
-    bool regen;
-    bool smite_evil;
-    bool venom;
-    bool shield;
-};
-
-/*
- * All the information the borg knows about itself
- */
-struct borg_struct {
-    struct player *player; /* !HACK to work around a MSVC bug */
-
-    /* current traits, set in borg_notice */
-    int *trait;
-    /* items the borg is carrying or wearing */
-    int *has;
-    /* activations for artifacts the borg has */
-    int *activation;
-
-    /* how powerful the borg thinks it is set in borg_power */
-    int32_t power;
-
-    /* Current location */
-    struct loc c;
-
-    /* hit points last game turn to track change in hp */
-    int16_t oldchp;
-
-    /* activity flags */
-    bool lunal_mode;
-    bool munchkin_mode;
-
-    bool stair_less; /* Use the next "up" staircase */
-    bool stair_more; /* Use the next "down" staircase */
-
-    bool in_shop;
-
-    /* a 3 state boolean */
-    /*-1 = not checked yet */
-    /* 0 = not ready */
-    /* 1 = ready */
-    int ready_morgoth;
-
-    struct temp temp;
-    /* time stamps for processing see invisible */
-    int16_t need_see_invis;
-    int16_t see_inv;
-
-    /* shifting the view (current panel) */
-    bool    need_shift_panel; /* to spot off-screens */
-    int16_t when_shift_panel;
-    int16_t time_this_panel; /* Current "time" on current panel*/
-
-    /* activity flags with time */
-    int16_t no_retreat; /* amount of time to not retreat */
-    int16_t resistance; /* borg is Resistant to all elements */
-    int16_t when_call_light; /* When we last did call light */
-    int16_t when_wizard_light; /* When we last did wizard light */
-    int16_t when_detect_traps; /* When we last detected traps */
-    int16_t when_detect_doors; /* When we last detected doors */
-    int16_t when_detect_walls; /* When we last detected walls */
-    int16_t when_detect_evil; /* When we last detected evil */
-    int16_t when_detect_obj; /* When we last detected objects */
-    int16_t when_last_kill_mult; /* When a multiplier was last killed */
-
-    int16_t no_rest_prep; /* borg won't rest for a few turns */
-
-    int16_t times_twitch; /* how often twitchy on this level */
-    int16_t escapes; /* how often teleported on this level */
-
-    /* trying an unknown potion wand rod scroll etc */
-    bool trying_unknown;
-
-    /* goals */
-    struct goals goal;
-
-    /* number of books */
-    int16_t amt_book[9];
-    /* location of books in inventory */
-    int16_t book_idx[9];
-
-    /* need add to stat potions */
-    bool need_statgain[STAT_MAX];
-    /* Stat potions in inventory*/
-    int16_t amt_statgain[STAT_MAX];
-};
-extern struct borg_struct borg;
 
 extern bool borg_simulate; /* Simulation flag */
 extern bool borg_attacking; /* Simulation flag */

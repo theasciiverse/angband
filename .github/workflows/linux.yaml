@@ -16,18 +16,18 @@ jobs:
           sudo apt-get install gcc cmake ninja-build libx11-dev 
 
       - name: Clone Project
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Build with Ninja
         run: |
           mkdir build
           cd build
-          env CFLAGS=-Wall cmake -G Ninja -DSUPPORT_TEST_FRONTEND=ON ..
+          cmake -G Ninja -DCMAKE_C_FLAGS="-Werror" -DSUPPORT_TEST_FRONTEND=ON ..
           ninja -j$(nproc)
           ninja -j$(nproc) alltests
 
-  x11:
-    name: X11
+  x11-statsbackend:
+    name: X11 and Statistics Backend
     runs-on: ubuntu-latest
     steps:
       - name: Install Build Dependencies
@@ -36,13 +36,13 @@ jobs:
           sudo apt-get install gcc cmake ninja-build libx11-dev
 
       - name: Clone Project
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Build with Ninja
         run: |
           mkdir build
           cd build
-          env CFLAGS=-Wall cmake -G Ninja ..
+          cmake -G Ninja -DCMAKE_C_FLAGS="-Werror" -DSUPPORT_STATS_BACKEND=ON ..
           ninja -j$(nproc)
 
   ncurses:
@@ -55,13 +55,13 @@ jobs:
           sudo apt-get install gcc cmake ninja-build libncursesw5-dev
 
       - name: Clone Project
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Build with Ninja
         run: |
           mkdir build
           cd build
-          env CFLAGS=-Wall cmake -G Ninja -DSUPPORT_GCU_FRONTEND=ON ..
+          cmake -G Ninja -DCMAKE_C_FLAGS="-Werror" -DSUPPORT_GCU_FRONTEND=ON ..
           ninja -j$(nproc)
 
   sdl:
@@ -74,13 +74,13 @@ jobs:
           sudo apt-get install gcc cmake ninja-build libsdl-image1.2-dev libsdl-ttf2.0-dev libsdl-mixer1.2-dev
 
       - name: Clone Project
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Build with Ninja
         run: |
           mkdir build
           cd build
-          env CFLAGS=-Wall cmake -G Ninja -DSUPPORT_SDL_FRONTEND=ON -DSUPPORT_SDL_SOUND=ON ..
+          cmake -G Ninja -DCMAKE_C_FLAGS="-Werror" -DSUPPORT_SDL_FRONTEND=ON -DSUPPORT_SDL_SOUND=ON ..
           ninja -j$(nproc)
 
   sdl2:
@@ -93,17 +93,43 @@ jobs:
           sudo apt-get install gcc cmake ninja-build libsdl2-dev libsdl2-image-dev libsdl2-ttf-dev libsdl2-mixer-dev
 
       - name: Clone Project
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Build with CMake/Ninja
         run: |
           mkdir build
           cd build
-          env CFLAGS=-Wall cmake -G Ninja -DSUPPORT_SDL2_FRONTEND=ON -DSUPPORT_SDL2_SOUND=ON ..
+          cmake -G Ninja -DCMAKE_C_FLAGS="-Werror -DSDLPUI_TRACE_EVENTS -DSDLPUI_TRACE_RENDER" -DSUPPORT_SDL2_FRONTEND=ON -DSUPPORT_SDL2_SOUND=ON ..
           ninja -j$(nproc)
 
-  statbuild:
-    name: Statistics Build
+  cmake-statbuild:
+    name: Statistics Build (CMake)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install Build Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install gcc make libsqlite3-dev libsdl1.2-dev libsdl-mixer1.2-dev cmake ninja-build
+
+      - name: Clone Project
+        uses: actions/checkout@v6
+
+      # Turn on sound and the test front end so more of the basic
+      # infrastructure is compiled.
+      - name: Configure (CMake)
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_C_FLAGS="-Wvla -Wlogical-op" \
+            -DSUPPORT_STATS_FRONTEND=ON \
+            -DSUPPORT_TEST_FRONTEND=ON \
+            -DSUPPORT_SDL_SOUND=ON
+
+      - name: Build
+        run: |
+          cmake --build build --parallel
+
+  autotools-statbuild:
+    name: Statistics Build (Autotools)
     runs-on: ubuntu-latest
     steps:
       - name: Install Build Dependencies
@@ -112,7 +138,7 @@ jobs:
           sudo apt-get install gcc autoconf automake make libsqlite3-dev libsdl1.2-dev libsdl-mixer1.2-dev
 
       - name: Clone Project
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       # Turn on sound and the test front end so more of the basic
       # infrastructure is compiled.
@@ -132,7 +158,7 @@ jobs:
           sudo apt-get install gcc make libncursesw5-dev libx11-dev libsdl-image1.2-dev libsdl-ttf2.0-dev libsdl-mixer1.2-dev libsdl2-dev libsdl2-image-dev libsdl2-ttf-dev libsdl2-mixer-dev libsqlite3-dev
 
       - name: Clone Project
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Build
         run: |

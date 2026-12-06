@@ -518,18 +518,22 @@ static enum parser_error parse_constants_mon_play(struct parser *p) {
 	if (value < 0)
 		return PARSE_ERROR_INVALID_VALUE;
 
-	if (streq(label, "break-glyph"))
+	if (streq(label, "break-glyph")) {
 		z->glyph_hardness = value;
-	else if (streq(label, "mult-rate"))
+	} else if (streq(label, "mult-rate")) {
 		z->repro_monster_rate = value;
-	else if (streq(label, "life-drain"))
+	} else if (streq(label, "life-drain")) {
+		if (value > 100) {
+			return PARSE_ERROR_INVALID_VALUE;
+		}
 		z->life_drain_percent = value;
-	else if (streq(label, "flee-range"))
+	} else if (streq(label, "flee-range")) {
 		z->flee_range = value;
-	else if (streq(label, "turn-range"))
+	} else if (streq(label, "turn-range")) {
 		z->turn_range = value;
-	else
+	} else {
 		return PARSE_ERROR_UNDEFINED_DIRECTIVE;
+	}
 
 	return PARSE_ERROR_NONE;
 }
@@ -710,6 +714,8 @@ static enum parser_error parse_constants_player(struct parser *p) {
 		z->start_gold = value;
 	else if (streq(label, "food-value"))
 		z->food_value = value;
+	else if (streq(label, "lore-cast-threshold"))
+		z->lore_cast_threshold = value;
 	else
 		return PARSE_ERROR_UNDEFINED_DIRECTIVE;
 
@@ -1021,19 +1027,25 @@ static int check_critical_levels(const struct critical_level *head)
 }
 
 static errr finish_parse_constants(struct parser *p) {
+	errr result = PARSE_ERROR_NONE;
+
 	z_info = parser_priv(p);
 	parser_destroy(p);
 	if (check_critical_levels(z_info->m_crit_level_head)) {
 		plog("The cutoffs for melee criticals in constants.txt are "
 			"not strictly increasing.");
-		return PARSE_ERROR_NON_SEQUENTIAL_RECORDS;
+		if (result == PARSE_ERROR_NONE) {
+			result = PARSE_ERROR_NON_SEQUENTIAL_RECORDS;
+		}
 	}
 	if (check_critical_levels(z_info->r_crit_level_head)) {
 		plog("The cutoffs for ranged criticals in constants.txt are "
 			"not strictly increasing.");
-		return PARSE_ERROR_NON_SEQUENTIAL_RECORDS;
+		if (result == PARSE_ERROR_NONE) {
+			result = PARSE_ERROR_NON_SEQUENTIAL_RECORDS;
+		}
 	}
-	return 0;
+	return result;
 }
 
 static void cleanup_critical_levels(struct critical_level *head)
@@ -1132,6 +1144,8 @@ static errr run_parse_world(struct parser *p) {
 
 static errr finish_parse_world(struct parser *p) {
 	struct level *level_check;
+	errr result = PARSE_ERROR_NONE;
+	int maxe = get_parser_error_limit(), counte = 0;
 
 	/* Check that all levels referred to exist */
 	for (level_check = world; level_check; level_check = level_check->next) {
@@ -1143,7 +1157,18 @@ static errr finish_parse_world(struct parser *p) {
 				level_find = level_find->next;
 			}
 			if (!level_find) {
-				quit_fmt("Invalid level reference %s", level_check->up);
+				if (result == PARSE_ERROR_NONE) {
+					result = PARSE_ERROR_INVALID_VALUE;
+				}
+				plog_fmt("Invalid up level reference, %s, "
+					"for level %s", level_check->up,
+					level_check->name);
+				if (maxe) {
+					if (counte >= maxe - 1) {
+						break;
+					}
+					++counte;
+				}
 			}
 		}
 
@@ -1154,13 +1179,24 @@ static errr finish_parse_world(struct parser *p) {
 				level_find = level_find->next;
 			}
 			if (!level_find) {
-				quit_fmt("Invalid level reference %s", level_check->down);
+				if (result == PARSE_ERROR_NONE) {
+					result = PARSE_ERROR_INVALID_VALUE;
+				}
+				plog_fmt("Invalid down level reference, %s, "
+					"for level %s", level_check->down,
+					level_check->name);
+				if (maxe) {
+					if (counte >= maxe - 1) {
+						break;
+					}
+					++counte;
+				}
 			}
 		}
 	}
 
 	parser_destroy(p);
-	return 0;
+	return result;
 }
 
 static void cleanup_world(void)
@@ -1511,9 +1547,9 @@ static void cleanup_names(void)
 		for (j = 0; name_sections[i][j]; j++) {
 			string_free((char *)name_sections[i][j]);
 		}
-		mem_free(name_sections[i]);
+		mem_free((char**)name_sections[i]);
 	}
-	mem_free(name_sections);
+	mem_free((char***)name_sections);
 }
 
 struct file_parser names_parser = {
@@ -2508,6 +2544,9 @@ static errr run_parse_history(struct parser *p) {
 static errr finish_parse_history(struct parser *p) {
 	struct history_chart *c;
 	struct history_entry *e, *prev, *next;
+	errr result = PARSE_ERROR_NONE;
+	int maxe = get_parser_error_limit(), counte = 0;
+
 	histories = parser_priv(p);
 
 	/* Go fix up the entry successor pointers. We can't compute them at
@@ -2530,13 +2569,24 @@ static errr finish_parse_history(struct parser *p) {
 				continue;
 			e->succ = findchart(histories, e->isucc);
 			if (!e->succ) {
-				return -1;
+				if (result == PARSE_ERROR_NONE) {
+					result = PARSE_ERROR_INVALID_VALUE;
+				}
+				plog_fmt("No successor found for history "
+					"entry, '%s': requested successor "
+					"is %d", e->text, e->isucc);
+				if (maxe) {
+					if (counte >= maxe - 1) {
+						break;
+					}
+					++counte;
+				}
 			}
 		}
 	}
 
 	parser_destroy(p);
-	return 0;
+	return result;
 }
 
 static void cleanup_history(void)
@@ -3808,6 +3858,7 @@ static enum parser_error parse_class_spell(struct parser *p) {
 	struct player_class *c = parser_priv(p);
 	struct class_book *book;
 	struct class_spell *spell;
+	int slevel, sexp;
 
 	if (!c) {
 		return PARSE_ERROR_MISSING_RECORD_HEADER;
@@ -3827,16 +3878,38 @@ static enum parser_error parse_class_spell(struct parser *p) {
 		return PARSE_ERROR_TOO_MANY_ENTRIES;
 	}
 	assert(book->spells && book->num_spells >= 0);
+
+	/*
+	 * Enforce checks on some values, before incrementing spell counts
+	 * and assigning names.
+	 */
+	/*
+	 * Since the spell level is used to scale the experience gained when
+	 * the spell is first cast, reject negative levels.
+	 */
+	slevel = parser_getint(p, "level");
+	if (slevel < 0) {
+		return PARSE_ERROR_INVALID_VALUE;
+	}
+	/*
+	 * Reject negative experience gained for first cast or experience
+	 * values that would overflow when scaled by the level.
+	 */
+	sexp = parser_getint(p, "exp");
+	if (sexp < 0 || sexp > INT_MAX / MAX(1, slevel)) {
+		return PARSE_ERROR_INVALID_VALUE;
+	}
+
 	spell = &book->spells[book->num_spells];
 	spell->realm = book->realm;
 	spell->name = string_make(parser_getsym(p, "name"));
 	spell->sidx = c->magic.total_spells;
 	c->magic.total_spells++;
 	spell->bidx = c->magic.num_books - 1;
-	spell->slevel = parser_getint(p, "level");
+	spell->slevel = slevel;
 	spell->smana = parser_getint(p, "mana");
 	spell->sfail = parser_getint(p, "fail");
-	spell->sexp = parser_getint(p, "exp");
+	spell->sexp = sexp;
 	++book->num_spells;
 	return PARSE_ERROR_NONE;
 }
