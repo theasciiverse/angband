@@ -63,7 +63,9 @@ none), copied from Debian's `/usr/share/common-licenses/GPL-2`.
   `src/Makefile.src` plus `main.c` and `main-gcu.c` itself, with
   `USE_PRIVATE_PATHS` as `--with-private-dirs` gives on Unix. UCRT64 gcc
   for x64, CLANGARM64 clang for ARM64. The archive is a zip with
-  `angband.exe` beside `lib`.
+  `angband.exe` beside `lib`. macOS builds both architectures on the
+  Intel runner (arm64 runners were often not available), arm64 as a
+  cross build (`configure --host`).
 - `asciiverse/stage.sh`: puts the program, `lib/{gamedata,customize,help,screens}`
   without the build files (`Makefile`, `.deps`), `docs/copying.rst` and `GPL-2` in `stage/`, the av
   archive's contents. No tiles, fonts, sounds or icons are shipped.
