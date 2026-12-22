@@ -7,7 +7,7 @@
 set -eu
 rm -rf stage
 mkdir -p stage/lib
-cp angband stage/
+if [ -f angband.exe ]; then cp angband.exe stage/; else cp angband stage/; fi
 for d in gamedata customize help screens; do
   cp -R "lib/$d" stage/lib/
 done

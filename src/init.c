@@ -393,6 +393,22 @@ void init_file_paths(const char *configpath, const char *libpath, const char *da
 	else {
 		ANGBAND_DIR_USER = string_make(datapath);
 	}
+#elif defined(WIN32_CONSOLE_MODE)
+	/*
+	 * Asciiverse: in the Windows console edition the player's files go
+	 * to %APPDATA%\angband, not beside the program, which av replaces
+	 * on updates; with no APPDATA, the user folder beside the data.
+	 */
+	{
+		const char *appdata = getenv("APPDATA");
+
+		if (appdata && appdata[0]) {
+			path_build(buf, sizeof(buf), appdata, "angband");
+			ANGBAND_DIR_USER = string_make(buf);
+		} else {
+			BUILD_DIRECTORY_PATH(ANGBAND_DIR_USER, datapath, "user");
+		}
+	}
 #else /* !MACH_O_CARBON */
 	BUILD_DIRECTORY_PATH(ANGBAND_DIR_USER, datapath, "user");
 #endif /* MACH_O_CARBON */

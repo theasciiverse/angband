@@ -200,6 +200,32 @@ static bool lib_beside_program(char *buf, size_t len)
 	strnfmt(buf, len, "%s/lib/", real);
 	return true;
 }
+#elif defined(WIN32_CONSOLE_MODE)
+/**
+ * Asciiverse: the same on Windows, the folder of the running .exe from
+ * GetModuleFileNameA() (declared here, as main-gcu.c does for Sleep(), to
+ * keep <windows.h> out of this file).
+ */
+__declspec(dllimport) unsigned long __stdcall GetModuleFileNameA(void *,
+	char *, unsigned long);
+
+static bool lib_beside_program(char *buf, size_t len)
+{
+	char exe[1024];
+	char probe[1024 + 32];
+	char *slash;
+	unsigned long n = GetModuleFileNameA(NULL, exe, sizeof(exe));
+
+	if (n == 0 || n >= sizeof(exe)) return false;
+	slash = strrchr(exe, '\\');
+	if (!slash) return false;
+	*slash = '\0';
+
+	strnfmt(probe, sizeof(probe), "%s\\lib\\gamedata", exe);
+	if (!dir_exists(probe)) return false;
+	strnfmt(buf, len, "%s\\lib\\", exe);
+	return true;
+}
 #endif
 
 static void init_stuff(void)
@@ -221,6 +247,10 @@ static void init_stuff(void)
 	 * packages.  Either way it is only read; the player's own files go
 	 * to the data folder (init_file_paths()).
 	 */
+	if (lib_beside_program(libpath, sizeof(libpath)))
+		my_strcpy(configpath, libpath, sizeof(configpath));
+#elif defined(WIN32_CONSOLE_MODE)
+	/* Asciiverse: the same on Windows, in the console edition */
 	if (lib_beside_program(libpath, sizeof(libpath)))
 		my_strcpy(configpath, libpath, sizeof(configpath));
 #endif

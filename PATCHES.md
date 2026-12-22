@@ -36,6 +36,11 @@ none), copied from Debian's `/usr/share/common-licenses/GPL-2`.
   `~/.local/share/angband`), holding options, keymaps, character dumps
   and the `save`, `scores`, `panic` and `archive` folders. Upstream's
   `-d<dir>=<path>` options still override any of these.
+- Windows (`src/main.c`, `src/init.c`, since v4.2.6-av.4): the console
+  edition finds its `lib` beside the `.exe` the same way, through
+  `GetModuleFileNameA()`, and keeps the player's folder in
+  `%APPDATA%\angband` (with no `APPDATA`, upstream's `lib\user`). Both
+  only under `WIN32_CONSOLE_MODE`.
 
 ## Packaging (new files)
 
@@ -49,6 +54,16 @@ none), copied from Debian's `/usr/share/common-licenses/GPL-2`.
   `NCURSES_CONFIG` workaround from its `mac.yaml`. Git is hidden from
   the build so the version shown is `4.2.6`, not a `git describe` of our
   commits.
+- Windows x64 and ARM64 (`asciiverse/build.sh` under MSYS2, since
+  v4.2.6-av.4): upstream's console edition, `main-gcu.c` with
+  `WIN32_CONSOLE_MODE`, drawing in the Windows console through PDCurses
+  3.9 (`asciiverse/win-pdcurses.sh`, pinned, wide characters and UTF-8),
+  linked statically. Upstream's makefiles do not build it and its CMake
+  route uses MSYS2's ncurses; the script compiles the object lists of
+  `src/Makefile.src` plus `main.c` and `main-gcu.c` itself, with
+  `USE_PRIVATE_PATHS` as `--with-private-dirs` gives on Unix. UCRT64 gcc
+  for x64, CLANGARM64 clang for ARM64. The archive is a zip with
+  `angband.exe` beside `lib`.
 - `asciiverse/stage.sh`: puts the program, `lib/{gamedata,customize,help,screens}`
   without the build files (`Makefile`, `.deps`), `docs/copying.rst` and `GPL-2` in `stage/`, the av
   archive's contents. No tiles, fonts, sounds or icons are shipped.
@@ -64,13 +79,6 @@ none), copied from Debian's `/usr/share/common-licenses/GPL-2`.
 
 ## Not built
 
-- Windows: upstream's Windows edition is its own GUI frontend
-  (`main-win.c`). Its CMake build can also make a console GCU binary
-  (`WIN32_CONSOLE_MODE`, against MSYS2's mingw-w64 ncurses, as its
-  `msys2.yaml` does). A Windows console build for av would take that
-  CMake route plus a Windows branch of our path change (lib beside the
-  `.exe` through `GetModuleFileName()`, the player's folder under
-  `%APPDATA%`), and has not been tried.
 - X11, SDL, SDL2, sound, tiles, the stats and test frontends.
 
 ## Ours
